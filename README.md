@@ -187,7 +187,26 @@ docker compose -p three-robot-nav2 --profile nav2 up --build --abort-on-containe
 docker compose -p three-robot-nav2-recovery --profile nav2 up --build --abort-on-container-exit --exit-code-from nav2-recovery-test nav2-recovery-test
 ```
 
-手动检查时，在运行 Nav2 的 ROS 环境中打开 `rviz2 -d examples/puppypi-nav2.rviz --ros-args -p use_sim_time:=true`。用 `2D Pose Estimate` 给 AMCL 初始位姿，再用 `2D Goal Pose` 发目标，观察全局路径和代价地图。这个预设使用无命名空间的 Nav2 话题。
+在 ROS 2 Humble 桌面用 RViz 手动验收时，先启动可访问的模拟器。各终端从项目根目录加载[上面的 ROS 和 Python 环境](#接入原生-ros-2)。在第一个终端加载仓库场景并启动无命名空间的适配器。如果模拟器在另一台主机，替换下面的 `127.0.0.1:9090`。
+
+```sh
+python -m examples.nav2_prepare validation/nav2-warehouse.json \
+  --output runs/nav2-warehouse --bridge-url ws://127.0.0.1:9090
+python -m examples.ros2_adapter --url ws://127.0.0.1:9090
+```
+
+在第二个终端启动 Nav2，在第三个终端启动 RViz。
+
+```sh
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" ros2 launch examples/nav2_sim.launch.py \
+  map:="$PWD/runs/nav2-warehouse/map.yaml"
+```
+
+```sh
+rviz2 -d examples/puppypi-nav2.rviz --ros-args -p use_sim_time:=true
+```
+
+在 RViz 用 `2D Pose Estimate` 将 AMCL 初始化在仓库起点 `(-3.0, -0.8)`，朝向正 X。确认地图、激光和 TF 后，用 `2D Goal Pose` 在约 `(-1.5, -0.8)` 设目标，观察全局代价地图、路径和机器人位姿。
 
 ## Python 与 Rust 实现约定
 

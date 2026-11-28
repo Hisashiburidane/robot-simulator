@@ -62,9 +62,11 @@ uv run python -m sim --steps 100
 - [x] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
   `ros2-test` 已在 ROS 2 Humble 和 Fast DDS 下通过。容器验证了仿真时钟、扫描、IMU、里程计、关节状态、原始及压缩图像、相机内参和晚加入订阅者接收静态 TF。汇总见 `runs/ros2-validation/report.json`，观测数据见 `runs/ros2-smoke.json`。 [容器用例](../validation/ros2.json)
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
-  SLAM 基础用例已通过。原生 `/cmd_vel` 使仿真里程计移动约 0.57 米，SLAM Toolbox 发布有效地图和 `map → odom`，地图与定位均回传到 WebSocket。`docker compose run --build --rm ros2-loop-test` 的两组各生成 116 个扫描节点，只有开启回环的一组出现连接起步和返程的约束（节点 0 和 104）。复查数据见 `runs/slam-loop/comparison.json`。待运行 `nav2-test`（AMCL、代价地图、规划、到点和取消）和 `nav2-recovery-test`（障碍、恢复和清障后到点）。SLAM 和 Nav2 的 RViz 预设已提供，待人工验证。 [SLAM 用例](../validation/ros2.json) · [回环对照](../validation/ros2-loop.json) · [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json)
+  SLAM 基础和回环用例已通过。原生 `/cmd_vel` 使仿真里程计移动约 0.57 米，SLAM Toolbox 发布有效地图和 `map → odom`，地图与定位均回传到 WebSocket。回环对照两组各生成 116 个扫描节点，只有开启回环的组出现连接节点 0 和 104 的约束。复查数据见 `runs/slam-loop/comparison.json`。 [SLAM 用例](../validation/ros2.json) · [回环对照](../validation/ros2-loop.json)
+
+  Nav2 仓库与走廊恢复用例均在 Humble 容器中通过。仓库验证了 AMCL 初始定位、代价地图膨胀、规划、约 0.17 米到点误差、取消后停车和 `Wait` 行为。走廊用例检测到路障并触发一次恢复，清障后原目标以约 0.24 米误差到达。报告见 `runs/nav2-smoke.json` 和 `runs/nav2-recovery-smoke.json`。待在 ROS 2 桌面实际检查两个 RViz 预设。 [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json) · [RViz 操作](../README.md#已有地图定位与-nav2)
 - [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
-  `/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL。外部算法或真值模式下，由选中来源发布 `map → odom`。`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。SLAM Toolbox 基础联调已通过，AMCL 待 L3-03 的 Nav2 容器用例验证。
+  `/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL。外部算法或真值模式下，由选中来源发布 `map → odom`。`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。SLAM Toolbox 和 AMCL 已在 L3-03 的对应容器用例中验证。
 
 ## L4 机器人模型与硬件
 
