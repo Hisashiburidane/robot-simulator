@@ -49,7 +49,7 @@ async def handle_client(bridge, socket):
             await socket.close(code=1013, reason="subscriber is too slow")
 
 
-async def run(port: int):
+async def run(port: int, host: str = "127.0.0.1"):
     from websockets.asyncio.server import serve
 
     simulator = Simulator()
@@ -57,12 +57,12 @@ async def run(port: int):
     bridge.emit("/tf_static", bridge.static_transforms(0))
     async with serve(
         lambda socket: handle_client(bridge, socket),
-        "127.0.0.1",
+        host,
         port,
         origins=[None, LOCAL_ORIGIN],
         max_size=4 * 1024 * 1024,
     ):
-        print(f"Python simulator at ws://127.0.0.1:{port}", flush=True)
+        print(f"Python simulator at ws://{host}:{port}", flush=True)
         clock = asyncio.get_running_loop()
         tick_at = clock.time()
         while True:

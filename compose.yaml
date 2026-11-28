@@ -1,0 +1,43 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["pnpm", "dev"]
+    environment:
+      PUPPYPI_PYTHON: /workspace/.venv/bin/python
+      PUPPYPI_HOST: 0.0.0.0
+      PUPPYPI_WEB_HOST: 0.0.0.0
+      VITE_BRIDGE_URL: ${VITE_BRIDGE_URL:-ws://localhost:9090}
+    ports:
+      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - .:/workspace
+      - /workspace/node_modules
+      - /workspace/.venv
+
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uv", "run", "--frozen", "python", "-m", "sim", "--host", "0.0.0.0"]
+    expose:
+      - "9090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from websockets.sync.client import connect; connect('ws://127.0.0.1:9090', open_timeout=1).close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 2s
+
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["sh", "scripts/test-container.sh"]
+    environment:
+      PUPPYPI_BRIDGE_URL: ws://simulator:9090
+    depends_on:
+      simulator:
+        condition: service_healthy

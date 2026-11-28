@@ -2,8 +2,9 @@ import { spawn } from 'node:child_process'
 
 const python = process.env.PUPPYPI_PYTHON
 const simulator = spawn(python || 'uv', python ? ['-m', 'sim'] : ['run', 'python', '-m', 'sim'], { stdio: 'inherit' })
+const webHost = process.env.PUPPYPI_WEB_HOST || '127.0.0.1'
 const frontend = spawn(process.execPath, [
-  'node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort',
+  'node_modules/vite/bin/vite.js', '--host', webHost, '--port', '5173', '--strictPort',
 ], { stdio: 'inherit' })
 
 let stopping = false

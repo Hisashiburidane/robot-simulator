@@ -4,16 +4,35 @@
 
 开发顺序和验收条件见 [ROS 仿真器工程路线图](#ros-仿真器工程路线图)。
 
-## 本地启动
+## 容器启动
 
-需要 Node.js 22.12+、pnpm 和 uv。Python 3.10+ 及仿真依赖由 uv 管理。
+需要 Docker Engine 和 Docker Compose。容器使用 Node 22、pnpm 12.23.0、系统 Python 和锁定的 uv 依赖：
+
+```sh
+docker compose up --build dev
+```
+
+打开 [机器人实验台](http://127.0.0.1:5173)。源码目录挂载进容器，前端和 Python 后端会随代码变化重载。停止后运行 `docker compose down`。
+
+运行容器内的前端构建、Python 单元/集成测试、WebSocket 线协议测试和路线图一致性检查：
+
+```sh
+docker compose run --build --rm test
+docker compose down
+```
+
+测试容器会启动同一 Compose 网络里的独立模拟器，因此线协议测试不依赖宿主机上的 Python 环境或手工启动服务。测试结束后执行 `docker compose down` 清理依赖容器。
+
+## 本机启动
+
+不使用容器时，需要 Node.js 22.12+、pnpm 和 uv。Python 3.10+ 及仿真依赖由 uv 管理。
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-打开 [机器人实验台](http://127.0.0.1:5173)。默认 WebSocket 地址为 `ws://127.0.0.1:9090`。
+本机模式默认 WebSocket 地址同样为 `ws://127.0.0.1:9090`。
 
 只想先看效果时，可以在 `pnpm build` 后运行 `uv run python scripts/export_preview.py`，然后用浏览器打开 `dist/puppypi-preview.html`。这个文件自带 Python 仿真录制的仓库巡行数据，支持暂停、重播、调整视角和切换激光束。
 
@@ -126,11 +145,10 @@ Python 版在下列位置分层。Rust 版可以使用同一份场景和外部�
 `/sim/scenario` 的 `action: "get"` 返回完整 v1 场景；`action: "load"` 接收 `scenario` 对象。场景包含布局、0–4294967295 的随机种子、以米和弧度表示的起始位姿、传感器噪声参数，以及最多 24 个带类型、颜色和位置的实体。加载前会验证整个文档，版本不符或字段无效时拒绝加载。`/sim/entities` 查询实体；`/sim/fixtures` 负责创建、移动和删除实体，例如 `{"id":"box1","kind":"obstacle","color":"red","x":1,"y":0,"size":0.4,"z":0}`，删除时使用 `{"id":"box1","remove":true}`。障碍物会同步加入激光遮挡和底盘碰撞模型。
 
 ```sh
-uv run python -m unittest discover -s tests -v
-PUPPYPI_BRIDGE_URL=ws://127.0.0.1:9090 uv run python -m unittest discover -s tests -p test_wire.py -v
-pnpm build
+docker compose run --build --rm test
+docker compose down
 ```
 
-第一条验证运动和消息处理。第二条连接独立启动的仿真进程，验证话题发现、静态 TF、扫描、转向和超时停车。Rust 版可原样运行第二条。
+测试容器运行前端构建、Python 测试、连入容器网络内模拟器的 WebSocket 契约测试以及路线图检查。宿主机上也可分别运行 `uv run python -m unittest discover -s tests -v` 和 `pnpm build`；WebSocket 契约测试需要 `PUPPYPI_BRIDGE_URL` 指向一个已启动的模拟器。Rust 版可复用相同的 WebSocket 测试。
 
 仿真器实现平面运动约束，3D 步态用于可视化。舵机、四足接触和复杂地形可单独接入更细的物理仿真。Hiwonder 的 ROS 2 课程提供了 Gazebo 和 PuppyPi URDF 模型的说明。[PuppyPi ROS 2 仿真课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/22.ROS2_Simulation_Course.html)

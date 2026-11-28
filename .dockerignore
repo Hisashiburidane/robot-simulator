@@ -1,0 +1,10 @@
+.git
+.pnpm-store
+node_modules
+.venv
+.venv-ros
+__pycache__
+*.py[cod]
+dist
+target
+.DS_Store

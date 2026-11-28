@@ -1,0 +1,29 @@
+FROM node:22-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    UV_PROJECT_ENVIRONMENT=/workspace/.venv \
+    UV_PYTHON_DOWNLOADS=never
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
+
+WORKDIR /workspace
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN corepack enable \
+    && corepack prepare pnpm@12.23.0 --activate \
+    && pnpm install --frozen-lockfile
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --python /usr/bin/python3
+
+COPY . .
+
+ENV PATH="/workspace/.venv/bin:${PATH}"
+
+EXPOSE 5173 9090
+
+CMD ["pnpm", "dev"]

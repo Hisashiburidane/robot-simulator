@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from contextlib import suppress
 import json
+import os
 
 from sim.engine import Simulator
 from sim.runtime import SAMPLE_TICKS, STEP_NS, SimulationRuntime
@@ -42,6 +43,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--port", type=int, default=9090, help="start the WebSocket server (default: 9090)")
     mode.add_argument("--steps", type=positive_steps, help="run a fixed number of steps and print a JSON report")
+    parser.add_argument("--host", default=os.environ.get("PUPPYPI_HOST", "127.0.0.1"), help="WebSocket bind address")
     args = parser.parse_args()
     if args.steps is not None:
         print(json.dumps(step_report(args.steps), ensure_ascii=False))
@@ -49,13 +51,13 @@ def main():
 
     try:
         with suppress(KeyboardInterrupt):
-            asyncio.run(run(args.port))
+            asyncio.run(run(args.port, args.host))
     except ModuleNotFoundError as error:
         if error.name != "websockets":
             raise
         parser.exit(1, "Start the simulator in its uv environment: uv run python -m sim\n")
     except OSError as error:
-        parser.exit(1, f"Cannot bind simulator to 127.0.0.1:{args.port}: {error}\n")
+        parser.exit(1, f"Cannot bind simulator to {args.host}:{args.port}: {error}\n")
 
 
 if __name__ == "__main__":
