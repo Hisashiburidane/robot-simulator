@@ -45,7 +45,8 @@ run_trial() (
     python examples/ros2_adapter.py --url "$bridge_url" --namespace puppypi --ground-truth \
         >"$trial_dir/adapter.log" 2>&1 &
     adapter_pid=$!
-    ros2 launch examples/slam_toolbox_sim.launch.py slam_params_file:="$trial_dir/params.yaml" \
+    # Restore SIGINT for the background job so launch can shut down its ROS nodes.
+    env --default-signal=INT ros2 launch examples/slam_toolbox_sim.launch.py slam_params_file:="$trial_dir/params.yaml" \
         >"$trial_dir/slam-toolbox.log" 2>&1 &
     slam_pid=$!
 

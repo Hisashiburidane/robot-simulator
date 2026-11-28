@@ -47,7 +47,8 @@ bringup_log="runs/$run_name-bringup.log"
 validation_dir="runs/$run_name-validation"
 python examples/ros2_adapter.py --url "$bridge_url" >"$adapter_log" 2>&1 &
 adapter_pid=$!
-ros2 launch examples/nav2_sim.launch.py map:="$map_dir/map.yaml" >"$bringup_log" 2>&1 &
+# Restore SIGINT for the background job so launch can shut down its ROS nodes.
+env --default-signal=INT ros2 launch examples/nav2_sim.launch.py map:="$map_dir/map.yaml" >"$bringup_log" 2>&1 &
 nav2_pid=$!
 
 if ! uv run --frozen python -m sim.validation \
