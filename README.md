@@ -114,7 +114,36 @@ ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
 
 在[工程路线图](docs/roadmap.md)查看 L0–L5 的工作清单、验收条件和代码入口。每项待办在代码里有同编号的 TODO。
 
+## 固定步进实验
+
+实验使用版本化 JSON，按仿真 tick 注入 rosbridge 命令，产出完整输入/输出记录和指标。样例包含长走廊直行及带传感器故障的仓库路线：
+
+```sh
+uv run python -m sim.experiments experiments/corridor-straight.json --output runs
+uv run python -m sim.experiments --verify-replay runs/corridor-straight-ideal.json
+```
+
+噪声、量程、束分辨率、遮挡、里程计误差、IMU 偏置、相机帧率/标定、时间戳偏移、观测延迟和断流可以按起止 tick 配置。记录可离线重放并逐包对比。课程清单由 `course_catalog()` 提供，并标注合成输入、内置演示、外接算法和已知限制。
+
+原生 ROS 2 运行时可另用 rosbag2 记录同一组话题：
+
+```sh
+sh examples/record_rosbag2.sh runs/native-baseline
+```
+
+## 可选 PyBullet 四足模型
+
+默认模拟器继续使用轻量、可重复的平面底盘模型。PyBullet 是独立的可选刚体物理后端，包含四足 URDF、关节位置控制、接触状态、地面射线和坡道/台阶场景：
+
+```sh
+docker compose --profile physics run --build --rm physics-test
+```
+
+也可在本机通过 `uv sync --extra physics` 安装。PyBullet 当前发布包在 macOS/ARM 上需要从锁定的源码包编译；Docker 的 physics 目标预装 C/C++ 编译工具。当前 PuppyPi 连杆尺寸、质量、惯量和步态是可运行的近似模型，尚未用真机 CAD 与舵机记录校准；PyBullet 后端是实验/传感器开发入口，不代表真机动力学精度。
+
 ## Python 与 Rust 实现约定
+
+Python API 也支持共享场景的多机实验，`FleetRuntime.reset(scenario, (RobotSpawn("alpha", Planar(...)), ...))` 建立实例。2–16 台机器人使用各自的 ROS 命名空间和控制 owner；每台机器人都能在激光扫描中看到其他机器人，碰撞用矩形 footprint 近似。
 
 Python 版在下列位置分层。Rust 版可以使用同一份场景和外部契约。
 
@@ -143,6 +172,16 @@ Python 版在下列位置分层。Rust 版可以使用同一份场景和外部�
 `/sim/configure` 接受可选的 `layout`（`warehouse`、`corridor` 或 `training`）、`preset`（`ideal` 或 `noisy`）、`noise`（0–0.25 m）、`dropout`（0–0.5）、`drift`（0–0.25）。`/sim/reset` 恢复场景的起始位姿和种子、停止运动并清空实验内的地图，保留场景、传感器参数和当前道具状态。切换场景时也会重置。
 
 `/sim/scenario` 的 `action: "get"` 返回完整 v1 场景；`action: "load"` 接收 `scenario` 对象。场景包含布局、0–4294967295 的随机种子、以米和弧度表示的起始位姿、传感器噪声参数，以及最多 24 个带类型、颜色和位置的实体。加载前会验证整个文档，版本不符或字段无效时拒绝加载。`/sim/entities` 查询实体；`/sim/fixtures` 负责创建、移动和删除实体，例如 `{"id":"box1","kind":"obstacle","color":"red","x":1,"y":0,"size":0.4,"z":0}`，删除时使用 `{"id":"box1","remove":true}`。障碍物会同步加入激光遮挡和底盘碰撞模型。
+
+`/sim/mapping_source` 的 `source` 可选 `scan_match`、`ground_truth`、`slam_toolbox` 或 `amcl`；外部定位结果由 ROS 适配器经 `/sim/localization` 送回。`/sim/map_io` 通过 `action: "export"` 读取当前 OccupancyGrid，或用 `action: "import"` 和 `grid` 字段加载 JSON 格式的 ROS OccupancyGrid。导入网格需与模拟器的分辨率和 odom 原点一致。
+
+订阅 `/sim/diagnostics` 可查看最近步进耗时、传感器话题帧率、连接数、待发队列和慢客户端丢帧统计。
+
+用固定的多订阅端 profile 记录一段负载：
+
+```sh
+uv run python examples/load_simulator.py --clients 8 --seconds 20 --output runs/load-profile.json
+```
 
 ```sh
 docker compose run --build --rm test

@@ -9,7 +9,6 @@ URL = os.environ.get("PUPPYPI_BRIDGE_URL")
 
 
 @unittest.skipUnless(URL, "Set PUPPYPI_BRIDGE_URL to test a running simulator")
-# TODO(L1-05): Cover message cadence, frame names, graph operations, slow peers and reconnects.
 class WireContract(unittest.TestCase):
     def test_discover_subscribe_drive_timeout(self):
         from websockets.sync.client import connect
@@ -48,3 +47,76 @@ class WireContract(unittest.TestCase):
             stopped = wait(state_is(False))["msg"]
             self.assertEqual(stopped["velocity"]["yaw"], 0)
             self.assertNotEqual(moving["truth"]["yaw"], stopped["truth"]["yaw"])
+
+    def test_sensor_frame_and_timestamp_contract(self):
+        from websockets.sync.client import connect
+
+        topics = ("/scan", "/odom", "/imu/data", "/joint_states", "/tf")
+        with connect(URL, open_timeout=3) as observer:
+            for topic in topics:
+                observer.send(json.dumps({"op": "subscribe", "topic": topic}))
+            received = {}
+            deadline = monotonic() + 4
+            while received.keys() != set(topics) and monotonic() < deadline:
+                packet = json.loads(observer.recv(timeout=max(0.01, deadline - monotonic())))
+                if packet.get("topic") in topics:
+                    received[packet["topic"]] = packet["msg"]
+
+            self.assertEqual(received.keys(), set(topics))
+            self.assertEqual(received["/scan"]["header"]["frame_id"], "laser")
+            self.assertEqual(received["/imu/data"]["header"]["frame_id"], "imu_link")
+            self.assertEqual(received["/odom"]["header"]["frame_id"], "odom")
+            self.assertEqual(received["/joint_states"]["header"]["frame_id"], "base_link")
+            stamps = {received[topic]["header"]["stamp"]["nanosec"] for topic in topics[:-1]}
+            self.assertEqual(len(stamps), 1)
+            edges = {(item["header"]["frame_id"], item["child_frame_id"])
+                     for item in received["/tf"]["transforms"]}
+            self.assertEqual(edges, {("map", "odom"), ("odom", "base_link")})
+
+            observer.send(json.dumps({
+                "op": "call_service", "service": "/rosapi/subscribers",
+                "args": {"topic": "/scan"}, "id": "scan-subscribers",
+            }))
+            deadline = monotonic() + 3
+            while monotonic() < deadline:
+                packet = json.loads(observer.recv(timeout=max(0.01, deadline - monotonic())))
+                if packet.get("id") == "scan-subscribers":
+                    self.assertTrue(packet["values"]["subscribers"])
+                    return
+            self.fail("ROS graph subscriber discovery timed out")
+
+    def test_large_custom_message_and_client_reconnect(self):
+        from websockets.sync.client import connect
+        from websockets.exceptions import ConnectionClosedError
+
+        payload = "x" * (1024 * 1024)
+        with connect(URL, open_timeout=3) as observer, connect(URL, open_timeout=3) as publisher:
+            observer.send(json.dumps({"op": "subscribe", "topic": "/experiment/large"}))
+            observer.send(json.dumps({
+                "op": "call_service", "service": "/rosapi/subscribers",
+                "args": {"topic": "/experiment/large"}, "id": "ready",
+            }))
+            while json.loads(observer.recv(timeout=3)).get("id") != "ready":
+                pass
+            publisher.send(json.dumps({
+                "op": "advertise", "topic": "/experiment/large", "type": "std_msgs/msg/String",
+            }))
+            publisher.send(json.dumps({
+                "op": "publish", "topic": "/experiment/large", "msg": {"data": payload},
+            }))
+            packet = json.loads(observer.recv(timeout=5))
+            self.assertEqual(len(packet["msg"]["data"]), len(payload))
+
+        for _ in range(2):
+            with connect(URL, open_timeout=3) as client:
+                client.send(json.dumps({"op": "call_service", "service": "/rosapi/nodes", "id": "reconnect"}))
+                packet = json.loads(client.recv(timeout=3))
+                self.assertIn("/virtual_puppypi", packet["values"]["nodes"])
+
+        with connect(URL, open_timeout=3, max_size=8 * 1024 * 1024) as oversized:
+            oversized.send(json.dumps({
+                "op": "publish", "topic": "/experiment/oversized",
+                "type": "std_msgs/msg/String", "msg": {"data": "x" * (5 * 1024 * 1024)},
+            }))
+            with self.assertRaises(ConnectionClosedError):
+                oversized.recv(timeout=5)

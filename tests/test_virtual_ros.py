@@ -3,13 +3,14 @@ from base64 import b64decode
 import json
 from math import hypot
 import socket
+from time import monotonic
 from time import time_ns
 from types import SimpleNamespace
 import unittest
 
 from sim.engine import Simulator
 from sim.protocol import Bridge
-from sim.server import handle_client
+from sim.server import ClientOutbox, handle_client
 
 
 class VirtualRosTests(unittest.TestCase):
@@ -62,6 +63,54 @@ class VirtualRosTests(unittest.TestCase):
         self.send(op="cancel_action_goal", action=request["action"], id="goal")
         self.assertEqual(responses[-1]["op"], "cancel_action_goal")
         self.assertEqual(self.events[-1]["status"], 5)
+
+    def test_action_id_validation_and_provider_timeout(self):
+        responses = []
+        provider = self.bridge.attach(lambda raw: responses.append(json.loads(raw)))
+        self.send(provider, op="advertise_action", action="/experiment/slow", type="my_msgs/action/Trial")
+        self.send(op="send_action_goal", action="/experiment/slow", id="trial", args={})
+        request = responses[-1]
+        token = request["id"]
+
+        self.send(op="send_action_goal", action="/experiment/slow", id="trial", args={})
+        self.assertEqual(self.events[-1]["level"], "error")
+        self.send(provider, op="action_result", action="/experiment/slow", id=token, status=42, values={})
+        self.assertEqual(responses[-1]["level"], "error")
+        self.assertIn(token, self.bridge.action_calls)
+
+        self.bridge.action_calls[token].deadline = monotonic() - 1
+        self.bridge.action_updates(0)
+        self.assertEqual(responses[-1]["op"], "cancel_action_goal")
+        self.assertEqual(self.events[-1]["status"], 6)
+        self.assertNotIn(token, self.bridge.action_calls)
+
+    def test_forwarded_service_times_out_and_provider_disconnects(self):
+        responses = []
+        provider = self.bridge.attach(lambda raw: responses.append(json.loads(raw)))
+        self.send(provider, op="advertise_service", service="/experiment/wait", type="example_interfaces/srv/Trigger")
+        self.send(op="call_service", service="/experiment/wait", id="timeout")
+        token = responses[-1]["id"]
+        self.bridge.calls[token].deadline = monotonic() - 1
+        self.bridge.tick()
+        self.assertEqual(self.events[-1]["id"], "timeout")
+        self.assertFalse(self.events[-1]["result"])
+        self.assertIn("timed out", self.events[-1]["values"]["message"])
+
+        self.send(op="call_service", service="/experiment/wait", id="disconnect")
+        self.bridge.detach(provider)
+        self.assertEqual(self.events[-1]["id"], "disconnect")
+        self.assertFalse(self.events[-1]["result"])
+        self.assertIn("disconnected", self.events[-1]["values"]["message"])
+
+    def test_manual_velocity_preempts_navigation_goal(self):
+        self.send(op="send_action_goal", action="/navigate_to_pose", id="nav",
+                  args={"pose": {"position": {"x": 1.0, "y": 0.0}}})
+        self.send(op="publish", topic="/cmd_vel", msg={"linear": {"x": 0.4}})
+        result = next(item for item in self.events if item.get("op") == "action_result")
+        self.assertEqual(result["status"], 5)
+        self.assertIsNone(self.bridge.puppy.nav)
+        self.assertEqual(self.sim.owner, self.peer)
+        self.assertTrue(self.sim.state()["active"])
 
     def test_vendor_pose_gait_and_waiting_action(self):
         self.subscribe("/joint_states", "/sim/puppy")
@@ -155,6 +204,16 @@ class VirtualRosTests(unittest.TestCase):
 
 
 class WebSocketTransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_subscriber_outbox_overflows_at_fixed_capacity(self):
+        outbox = ClientOutbox(maxsize=3)
+        self.assertTrue(outbox.send("one"))
+        self.assertTrue(outbox.send("two"))
+        self.assertTrue(outbox.send("three"))
+        self.assertFalse(outbox.send("four"))
+        self.assertTrue(outbox.overflow.is_set())
+        self.assertEqual(outbox.queue.qsize(), 3)
+        self.assertFalse(outbox.send("five"))
+
     async def test_json_over_real_websocket_frames(self):
         try:
             from websockets.asyncio.client import connect

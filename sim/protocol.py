@@ -3,11 +3,12 @@
 from dataclasses import asdict, dataclass, field
 from itertools import count
 import json
+from math import atan2, cos, sin
 import re
 from time import monotonic
 
-from sim.engine import TICK, header
-from sim.mapping import ScanMapper
+from sim.engine import TICK, header, transform, vector
+from sim.mapping import MappingSession, ScanMapper, export_grid, import_grid
 from sim.perception import Fixture
 from sim.puppy import COURSE_ACTIONS, COURSE_SERVICES, COURSE_TOPICS, COURSE_WRITES
 from sim.runtime import SAMPLE_TICKS, SimulationRuntime
@@ -20,7 +21,8 @@ TOPICS = {
     "/scan": "sensor_msgs/msg/LaserScan", "/odom": "nav_msgs/msg/Odometry", "/imu/data": "sensor_msgs/msg/Imu",
     "/tf": "tf2_msgs/msg/TFMessage", "/tf_static": "tf2_msgs/msg/TFMessage",
     "/clock": "rosgraph_msgs/msg/Clock",
-    "/sim/state": "puppypi_lab/StateV1", "/sim/map": GRID, "/map": GRID, "/sim/localization": "geometry_msgs/msg/PoseStamped",
+    "/sim/state": "puppypi_lab/StateV1", "/sim/diagnostics": "puppypi_lab/DiagnosticsV1",
+    "/sim/map": GRID, "/map": GRID, "/sim/localization": "geometry_msgs/msg/PoseStamped",
     **COURSE_TOPICS,
 }
 VELOCITY = {"/cmd_vel", "/cmd_vel_nav"}
@@ -40,6 +42,7 @@ SERVICES = {
     "/sim/pause": "std_srvs/srv/Trigger", "/sim/resume": "std_srvs/srv/Trigger",
     "/sim/step": "std_srvs/srv/Trigger", "/sim/set_rate": "puppypi_lab/srv/SetRate",
     "/sim/scenario": "puppypi_lab/srv/Scenario", "/sim/entities": "puppypi_lab/srv/GetEntities",
+    "/sim/map_io": "puppypi_lab/srv/MapIo", "/sim/mapping_source": "puppypi_lab/srv/SetMappingSource",
 }
 GRAPH_NAME = re.compile(r"/[A-Za-z_][\w]*(?:/[A-Za-z_][\w]*)*", re.ASCII)
 TYPE_NAME = re.compile(r"[A-Za-z_][\w]*/(?:(msg|srv|action)/)?[A-Za-z_][\w]*", re.ASCII)
@@ -111,7 +114,6 @@ def object_or_empty(value, description):
     return value
 
 
-# TODO(L1-04): Add contract coverage for arbitration, disconnect and timeout outcomes.
 class Bridge:
     def __init__(self, simulator):
         self.simulator = simulator
@@ -128,6 +130,8 @@ class Bridge:
         self.goals = {}
         self.waiting = None
         self.external_map = None
+        self.external_localization = None
+        self.mapping_session = MappingSession(simulator)
         self.sequence = count(1)
 
     def attach(self, send):
@@ -140,6 +144,7 @@ class Bridge:
         self.simulator.stop(peer)
         if self.external_map is peer:
             self.external_map = None
+            self.external_localization = None
             self.puppy.mapper = ScanMapper(self.simulator, known_map=self.puppy.known_map)
             self.clear_map()
         for call_id, call in list(self.calls.items()):
@@ -276,6 +281,8 @@ class Bridge:
             self.puppy.publish(topic, msg, peer)
         elif topic in EXTERNAL:
             self.external_map = peer
+            if topic == "/sim/localization":
+                self.external_localization = msg
         self.emit(topic, msg)
         if topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/voice"):
             self.emit("/sim/speech", {"data": self.puppy.speech})
@@ -337,6 +344,30 @@ class Bridge:
                 raise ValueError("scenario action must be get or load")
             scenario = validate_scenario(args.get("scenario"))
             self.simulator.apply_scenario(scenario)
+        elif service == "/sim/map_io":
+            action = args.get("action")
+            if action == "export":
+                return {"grid": self.latest.get("/map") or export_grid(self.simulator, self.runtime.sim_time_ns)}
+            if action == "import":
+                grid = args.get("grid")
+                import_grid(self.simulator, grid)
+                self.puppy.mapper.grid = self.simulator.grid.copy()
+                self.puppy.mapper.known_map = True
+                self.puppy.mapping, self.puppy.known_map = True, True
+                return {"success": True, "width": grid["info"]["width"], "height": grid["info"]["height"]}
+            raise ValueError("map_io action must be import or export")
+        elif service == "/sim/mapping_source":
+            source = args.get("source")
+            self.mapping_session.select_source(source)
+            if source == "scan_match":
+                self.external_map = None
+                self.external_localization = None
+                self.puppy.mapping, self.puppy.known_map = True, False
+                self.puppy.mapper = ScanMapper(self.simulator)
+            elif source == "ground_truth":
+                self.external_map = None
+                self.external_localization = None
+            return {"success": True, "source": source}
         elif service == "/sim/entities":
             if args.get("action", "list") != "list":
                 raise ValueError("entities action must be list")
@@ -609,7 +640,29 @@ class Bridge:
         if stamp is None:
             stamp = self.runtime.sim_time_ns
         wanted = set().union(*(peer.subscriptions for peer in self.peers))
-        samples = self.runtime.sample(stamp, wanted, external_map=self.external_map is not None)
+        externally_authorized = self.external_map is not None or self.mapping_session.source in (
+            "ground_truth", "slam_toolbox", "amcl",
+        )
+        samples = self.runtime.sample(stamp, wanted, external_map=externally_authorized)
+        if self.mapping_session.source == "ground_truth":
+            truth, odom = self.simulator.truth, self.simulator.odom
+            yaw = truth.yaw - odom.yaw
+            x = truth.x - (odom.x * cos(yaw) - odom.y * sin(yaw))
+            y = truth.y - (odom.x * sin(yaw) + odom.y * cos(yaw))
+            samples.setdefault("/tf", {"transforms": []})["transforms"].insert(
+                0, transform(stamp, "map", "odom", vector(x, y), yaw))
+            known = ScanMapper(self.simulator, known_map=True)
+            samples["/map"] = self.simulator.make_grid(
+                stamp, "map", known.grid, header(stamp, "map")["stamp"])
+        elif self.external_localization is not None and self.mapping_session.source in ("slam_toolbox", "amcl"):
+            pose = self.external_localization.get("pose", {})
+            position, orientation = pose.get("position", {}), pose.get("orientation", {})
+            map_yaw = 2 * atan2(orientation.get("z", 0), orientation.get("w", 1))
+            yaw = map_yaw - self.simulator.odom.yaw
+            x = position.get("x", 0) - (self.simulator.odom.x * cos(yaw) - self.simulator.odom.y * sin(yaw))
+            y = position.get("y", 0) - (self.simulator.odom.x * sin(yaw) + self.simulator.odom.y * cos(yaw))
+            samples.setdefault("/tf", {"transforms": []})["transforms"].insert(
+                0, transform(stamp, "map", "odom", vector(x, y), yaw))
         for topic, data in samples.items():
             if topic != "/clock":
                 self.emit(topic, data)

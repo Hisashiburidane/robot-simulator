@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "warehouse-loop-noisy",
+  "scenario": {
+    "version": 1,
+    "layout": "warehouse",
+    "seed": 17,
+    "initial_pose": {"x": -1.65, "y": -1.45, "yaw": 0.36},
+    "sensor": {"noise": 0.03, "dropout": 0.02, "drift": 0.04},
+    "fixtures": []
+  },
+  "ticks": 220,
+  "goal": {"x": -0.6, "y": -0.8, "yaw": 1.96},
+  "commands": [
+    {"tick": 0, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 20, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 40, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 60, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"angular": {"z": 0.8}}}},
+    {"tick": 80, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 100, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 120, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 140, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"angular": {"z": 0.8}}}},
+    {"tick": 160, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}},
+    {"tick": 180, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.25}}}}
+  ],
+  "faults": [
+    {"topic": "/scan", "kind": "dropout", "start_tick": 50, "end_tick": 150, "settings": {"probability": 0.2}},
+    {"topic": "/scan", "kind": "occlusion", "start_tick": 50, "end_tick": 150, "settings": {"angle_min": -0.2, "angle_max": 0.45}},
+    {"topic": "/odom", "kind": "odom_error", "start_tick": 0, "end_tick": null, "settings": {"scale": 1.08, "bias_x": 0.01, "bias_y": -0.01}},
+    {"topic": "/imu/data", "kind": "imu_bias", "start_tick": 0, "end_tick": null, "settings": {"angular_z": 0.02, "accel_x": 0.0, "accel_y": 0.0, "accel_z": 0.05}}
+  ],
+  "topics": ["/clock", "/tf", "/odom", "/scan", "/imu/data", "/sim/ground_truth", "/sim/state", "/map", "/sim/map"]
+}

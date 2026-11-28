@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "corridor-straight-ideal",
+  "scenario": {
+    "version": 1,
+    "layout": "corridor",
+    "seed": 51,
+    "initial_pose": {"x": -4.5, "y": 0.0, "yaw": 0.0},
+    "sensor": {"noise": 0.0, "dropout": 0.0, "drift": 0.0},
+    "fixtures": []
+  },
+  "ticks": 250,
+  "goal": {"x": -3.0, "y": 0.0, "yaw": 0.0},
+  "commands": [
+    {"tick": 0, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 20, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 40, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 60, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 80, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 100, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 120, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}},
+    {"tick": 140, "packet": {"op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.3}}}}
+  ],
+  "faults": [],
+  "topics": ["/clock", "/tf", "/odom", "/scan", "/imu/data", "/sim/ground_truth", "/sim/state", "/map", "/sim/map"]
+}

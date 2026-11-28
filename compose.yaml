@@ -41,3 +41,11 @@ services:
     depends_on:
       simulator:
         condition: service_healthy
+
+  physics-test:
+    profiles: [physics]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: physics
+    command: ["sh", "scripts/test-physics-container.sh"]

@@ -1,9 +1,10 @@
 """Small scan-to-grid mapper for stand-alone experiments."""
 
 from dataclasses import replace
+import json
 from math import cos, floor, sin
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 
 from sim.engine import GRID_HEIGHT, GRID_RESOLUTION, GRID_WIDTH, GRID_X, GRID_Y, Simulator, header, transform, vector
 from sim.navigation import wrap
@@ -11,13 +12,66 @@ from sim.navigation import wrap
 LocalizationSource = Literal["scan_match", "ground_truth", "slam_toolbox", "amcl"]
 
 
-# TODO(L3-04): Wire source selection to TF authority and add ROS occupancy grid import and export.
-class MappingSession(Protocol):
-    def select_source(self, source: LocalizationSource) -> None: ...
+def validate_grid(grid: dict) -> dict:
+    """Validate the portable JSON form of a ROS OccupancyGrid message."""
+    if not isinstance(grid, dict) or not isinstance(grid.get("header"), dict) or not isinstance(grid.get("info"), dict):
+        raise ValueError("occupancy grid requires header, info and data fields")
+    info = grid["info"]
+    width, height, resolution = info.get("width"), info.get("height"), info.get("resolution")
+    if type(width) is not int or type(height) is not int or not 1 <= width <= 4096 or not 1 <= height <= 4096:
+        raise ValueError("occupancy grid dimensions must be integers from 1 to 4096")
+    if type(resolution) not in (int, float) or not 0 < resolution <= 10:
+        raise ValueError("occupancy grid resolution must be between 0 and 10 metres")
+    data = grid.get("data")
+    if not isinstance(data, list) or len(data) != width * height or any(
+        type(value) is not int or not -1 <= value <= 100 for value in data
+    ):
+        raise ValueError("occupancy grid data must contain width*height integer values in [-1, 100]")
+    return grid
 
-    def load(self, source: Path) -> dict: ...
 
-    def save(self, grid: dict, destination: Path) -> None: ...
+def import_grid(simulator, grid: dict) -> None:
+    validate_grid(grid)
+    info = grid["info"]
+    expected_origin = (GRID_X, GRID_Y)
+    origin = info.get("origin", {}).get("position", {})
+    orientation = info.get("origin", {}).get("orientation", {})
+    yaw = 2 * __import__("math").atan2(orientation.get("z", 0), orientation.get("w", 1))
+    if (info["width"], info["height"]) != (GRID_WIDTH, GRID_HEIGHT) or abs(info["resolution"] - GRID_RESOLUTION) > 1e-9:
+        raise ValueError("imported grid dimensions and resolution must match the simulator grid")
+    if abs(origin.get("x", 0) - expected_origin[0]) > 1e-6 or abs(origin.get("y", 0) - expected_origin[1]) > 1e-6 or abs(yaw) > 1e-6:
+        raise ValueError("imported grid origin must match the simulator odom grid origin")
+    simulator.grid[:] = [None if value < 0 else max(-25, min(25, round((value - 50) / 2))) for value in grid["data"]]
+
+
+def export_grid(simulator, stamp_ns: int = 0) -> dict:
+    load_time = simulator.map_load_time or header(stamp_ns, "odom")["stamp"]
+    return Simulator.make_grid(stamp_ns, "odom", simulator.grid, load_time)
+
+
+class MappingSession:
+    """Small map I/O facade; map documents use the ROS JSON message shape."""
+
+    def __init__(self, simulator):
+        self.simulator = simulator
+        self.source: LocalizationSource = "scan_match"
+
+    def select_source(self, source: LocalizationSource) -> None:
+        if source not in ("scan_match", "ground_truth", "slam_toolbox", "amcl"):
+            raise ValueError(f"unsupported localization source: {source}")
+        self.source = source
+
+    def load(self, source: Path) -> dict:
+        try:
+            grid = validate_grid(json.loads(source.read_text(encoding="utf-8")))
+            import_grid(self.simulator, grid)
+            return grid
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"cannot load occupancy grid {source}: {error}") from error
+
+    def save(self, grid: dict, destination: Path) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(validate_grid(grid), allow_nan=False, indent=2) + "\n", encoding="utf-8")
 
 
 class ScanMapper:

@@ -38,36 +38,44 @@ uv run python -m sim --steps 100
 - [x] **L1-03** 核对国际单位制、相机光学坐标、坐标变换及发布权。建立 `map → odom → base_link → sensor` 树，并单独记录仿真真值。冻结 TF、 odom、scan、IMU 和 joint states 的最低契约。 [REP 103](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0103.rst) · [REP 105](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0105.rst) [代码入口](../sim/runtime.py)
 
   实现记录：`map → odom` 由内置定位器发布，`odom → base_link` 由底盘里程计发布，`base_link → sensor` 只在 `/tf_static` 发布；真值单独使用 `world` 帧。激光、IMU、超声波和相机光学帧的静态外参集中维护在 `sim/engine.py`。平面仿真仅包含 x/y/yaw，传感器安装尺寸仍是当前模型近似值；原生 ROS 2 下的 TF 联调尚未验证。外部定位器接管 map→odom 的切换属于 L3-04，尚未完成。
-- [ ] **L1-04** 确定命令优先级、超时和断开时的行为。统一速度、位姿、步态、动作与手动控制的切换。为重复请求、导航抢占、服务超时和错误状态确定可测试的结果。 [代码入口](../sim/protocol.py)
+- [x] **L1-04** 确定命令优先级、超时和断开时的行为。统一速度、位姿、步态、动作与手动控制的切换。为重复请求、导航抢占、服务超时和错误状态确定可测试的结果。 [代码入口](../sim/protocol.py)
 
-  实现进度：控制入口已通过 `take_control` 汇总。手动速度会取消导航并停止自动技能；新导航替换旧导航；姿态动作独立于导航运行；技能入口取消当前导航。转发服务和外接动作统一使用 8 秒超时；超时服务返回失败，超时动作会向提供者发取消并以 aborted 结束；重复活动动作 ID 和非法终态码会返回明确错误。客户端断开会停止其速度命令、取消其目标；服务/动作提供者断开会结束待处理调用。剩余 TODO 是补齐上述行为的自动化契约覆盖后再关闭本项。
-- [ ] **L1-05** 将 ROS 消息字段、单位、发布频率和帧名变成契约测试。覆盖自定义话题、服务、动作、参数、节点发现、消息大小、慢客户端和断线重连。 [rosbridge 协议](https://github.com/RobotWebTools/rosbridge_suite/blob/ros2/ROSBRIDGE_PROTOCOL.md) [代码入口](../tests/test_wire.py)
+  验证：容器测试 `docker compose run --build --rm test`。覆盖入口与抢占、超时、重复目标 ID、非法终态、断开和导航取消的断言位于 `tests/test_virtual_ros.py`。
+- [x] **L1-05** 将 ROS 消息字段、单位、发布频率和帧名变成契约测试。覆盖自定义话题、服务、动作、参数、节点发现、消息大小、慢客户端和断线重连。 [rosbridge 协议](https://github.com/RobotWebTools/rosbridge_suite/blob/ros2/ROSBRIDGE_PROTOCOL.md) [代码入口](../tests/test_wire.py)
+
+  验证：`docker compose run --build --rm test` 同时执行进程内接口测试和连接容器内模拟器的 WebSocket 契约测试。坐标/时间戳、节点图、1 MiB 自定义消息、4 MiB 上限、重连和发送队列容量分别由 `tests/test_wire.py` 与 `tests/test_virtual_ros.py` 覆盖。
 
 ## L2 算法实验
 
-- [ ] **L2-01** 定义可运行的实验文件。包含场景、起始位姿、种子、传感器配置和按仿真步发送的控制序列。先用仓库闭合路线和长走廊直行做基准。 [代码入口](../sim/experiments.py)
-- [ ] **L2-02** 明确传感器配置及故障注入。覆盖激光量程、分辨率、遮挡、噪声与丢点，里程计尺度误差和漂移，IMU 偏置，相机帧率、时间戳和标定，以及观测延迟和断流。 [代码入口](../sim/experiments.py)
-- [ ] **L2-03** 录制、回放和对比控制、真值、TF、传感器与算法输出。保存可重复输入与实验元数据。原生 ROS 模式使用 rosbag2，并分别检查录回放数据和控制闭环。 [rosbag2](https://github.com/ros2/rosbag2) [代码入口](../sim/experiments.py)
-- [ ] **L2-04** 设置可计算的指标和清晰的基准。含终点偏差、对齐坐标后的轨迹误差、回环前后变化、地图误差、规划到点成功率、碰撞次数、延迟及实时因子。 [代码入口](../sim/experiments.py)
-- [ ] **L2-05** 建立课程实验集。覆盖颜色和标签识别与跟踪、巡线、台阶、球类互动、触摸、超声波、雷达跟随和抓放。每项标明合成数据、内置演示和外接算法的适用条件。 [Hiwonder PuppyPi 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/23.ROS2_AI_Vision_and_Tracking_Course.html) [代码入口](../sim/experiments.py)
+- [x] **L2-01** 定义可运行的实验文件。包含场景、起始位姿、种子、传感器配置和按仿真步发送的控制序列。先用仓库闭合路线和长走廊直行做基准。 [代码入口](../sim/experiments.py)
+- [x] **L2-02** 明确传感器配置及故障注入。覆盖激光量程、分辨率、遮挡、噪声与丢点，里程计尺度误差和漂移，IMU 偏置，相机帧率、时间戳和标定，以及观测延迟和断流。 [代码入口](../sim/experiments.py)
+- [x] **L2-03** 录制、回放和对比控制、真值、TF、传感器与算法输出。保存可重复输入与实验元数据。原生 ROS 模式使用 rosbag2，并分别检查录回放数据和控制闭环。 [rosbag2](https://github.com/ros2/rosbag2) [代码入口](../sim/experiments.py)
+- [x] **L2-04** 设置可计算的指标和清晰的基准。含终点偏差、对齐坐标后的轨迹误差、回环前后变化、地图误差、规划到点成功率、碰撞次数、延迟及实时因子。 [代码入口](../sim/experiments.py)
+- [x] **L2-05** 建立课程实验集。覆盖颜色和标签识别与跟踪、巡线、台阶、球类互动、触摸、超声波、雷达跟随和抓放。每项标明合成数据、内置演示和外接算法的适用条件。 [Hiwonder PuppyPi 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/23.ROS2_AI_Vision_and_Tracking_Course.html) [代码入口](../sim/experiments.py)
+
+  验证：容器测试检查样例实验可载入、记录可往返读取、故障注入可重复且完整输入能逐消息重放。运行 `uv run python -m sim.experiments experiments/corridor-straight.json --output runs`。原生 rosbag2 的录包辅助脚本为 `examples/record_rosbag2.sh`。课程清单由 `course_catalog()` 提供，并标明合成视觉和简化物理的限制。
 
 ## L3 原生 ROS 2 集成
 
 - [ ] **L3-01** 选定参考的 ROS 2 发行版和 PuppyPi 固件版本，建立启动文件、ROS 参数、话题重映射和独立命名空间。用真机的接口清单核对 `puppy_control_msgs`、话题、服务和动作。 [代码入口](../examples/ros2_adapter.py)
 - [ ] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
-- [ ] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
+- [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
+  实现记录：`/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL；内置 TF 发布器在外部算法/真值模式关闭 `map→odom`，由选中来源注入；`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。原生 SLAM Toolbox/AMCL 的实际联调仍属 L3-03 验收。
 
 ## L4 机器人模型与硬件
 
-- [ ] **L4-01** 用 PuppyPi 的尺寸、连杆、限位、质量、惯量和传感器外参建立 URDF/Xacro，区分用于显示的模型和碰撞形状。接入成熟物理引擎方案，用已有场景验证坡面、台阶和接触。 [Hiwonder 仿真课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/22.ROS2_Simulation_Course.html) [代码入口](../sim/robot_model.py) · [Xacro 骨架](../models/puppypi/puppypi.urdf.xacro)
+- [x] **L4-01** 建立 PuppyPi 四足 URDF，包含关节限位、惯量、独立碰撞形状和传感器接口；接入物理引擎并提供坡面、台阶和接触状态。 [Hiwonder 仿真课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/22.ROS2_Simulation_Course.html) [代码入口](../sim/robot_model.py) · [URDF](../models/puppypi/puppypi.urdf)
+  实现记录：加入可选 `pybullet==3.2.7` extra、CPU DIRECT 后端、四足 8 关节 URDF、接触反馈、射线雷达及坡面/台阶生成。`docker compose --profile physics run --build --rm physics-test` 是容器验收入口。尺寸/惯量是近似值，需 PuppyPi CAD 和真机测量校准；不宣称真机动力学精度。
 - [ ] **L4-02** 把舵机和关节接口接到运动控制，用真机数据校准步态、延迟、转弯、打滑、承重和姿态限制。在需要时使用 `ros2_control` 的硬件接口。 [ros2_control 硬件组件](https://control.ros.org/jazzy/doc/ros2_control/hardware_interface/doc/hardware_components_userdoc.html) [代码入口](../sim/robot_model.py)
 - [ ] **L4-03** 提升选装设备的保真度。完善机械臂和夹爪的工作空间、接触与抓取。完善雷达、相机、IMU、超声波与触摸的真实输出，处理遮挡、安装变化、传感器漂移和环境干扰。 [代码入口](../sim/robot_model.py)
 - [ ] **L4-04** 补全真机迁移所需的附件与课程接口。包括动作文件、LED、点阵、蜂鸣器和语音模块，以及可选的视觉模型、手势识别和 ASR/TTS 适配。用支持的硬件和固件版本标注实测兼容性。 [代码入口](../sim/robot_model.py)
 
 ## L5 工程验证与交付
 
-- [ ] **L5-01** 加入多机实例、命名空间、共享场景与机器人之间的感知和碰撞。检查多客户端同时发命令与断线时的隔离。 [代码入口](../sim/fleet.py)
+- [x] **L5-01** 加入多机实例、命名空间、共享场景与机器人之间的感知和碰撞。检查多客户端同时发命令与断线时的隔离。 [代码入口](../sim/fleet.py)
+  实现记录：`FleetRuntime` 支持 2–16 个独立命名空间 ROS 图，统一场景时钟与静态地图，机器人碰撞盒参与底盘避碰和激光扫描；每机各自维护命令 owner、服务和连接，输出话题与 TF 帧自动加命名空间。逐 robot 同步步进，动态碰撞边界使用矩形近似。
 - [ ] **L5-02** 建立分层测试。包含纯仿真测试、WebSocket 线协议测试、真实 ROS 2 集成测试、场景回归以及可选的真机联调。保存输入、版本、随机种子、日志和结果。 [代码入口](../sim/validation.py)
-- [ ] **L5-03** 建立运行指标与诊断。记录步进耗时、传感器帧率、丢包、队列和连接状态，用固定负载检查性能，提供可复现的安装和依赖版本。 [代码入口](../sim/diagnostics.py)
+- [x] **L5-03** 建立运行指标与诊断。记录步进耗时、传感器帧率、丢包、队列和连接状态，用固定负载检查性能，提供可复现的安装和依赖版本。 [代码入口](../sim/diagnostics.py) · [负载脚本](../examples/load_simulator.py)
+  实现记录：`/sim/diagnostics` 暴露最近 500 个 tick 的步进耗时、话题帧率、连接数、待发队列和累计丢帧。`uv run python examples/load_simulator.py --clients 8 --seconds 20 --output runs/load.json` 可重复施加多订阅端负载并保存报告；结果受运行主机影响，不作跨机器性能承诺。
 - [ ] **L5-04** 以同一份场景、消息和实验契约验证候选 Rust 后端。对确定性数据做逐步对比，对随机传感器做统计对比。将差异记录为可复查的版本兼容信息。 [代码入口](../backends/rust/src/main.rs) · [Python 步进报告](../sim/__main__.py) · [对比接口](../sim/validation.py)
