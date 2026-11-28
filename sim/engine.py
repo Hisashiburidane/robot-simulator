@@ -17,6 +17,13 @@ ANGLE_STEP = 2 * pi / LIDAR["count"]
 GRID_WIDTH, GRID_HEIGHT = 144, 104
 GRID_RESOLUTION = 0.1
 GRID_X, GRID_Y = -7.2, -5.2
+SENSOR_TRANSFORMS = (
+    ("laser", (0.0, 0.0, LIDAR["height"]), (0.0, 0.0, 0.0, 1.0)),
+    ("imu_link", (0.0, 0.0, 0.48), (0.0, 0.0, 0.0, 1.0)),
+    ("ultrasonic_link", (0.33, 0.0, 0.29), (0.0, 0.0, 0.0, 1.0)),
+    # ROS optical axes are x right, y down, z forward.
+    ("camera_optical_frame", (0.32, 0.0, 0.49), (-0.5, 0.5, -0.5, 0.5)),
+)
 
 
 def clamp(value, low, high):
@@ -263,10 +270,12 @@ class Simulator:
         }
 
     def static_transforms(self, stamp):
-        return {"transforms": [
-            transform(stamp, "base_link", "laser", vector(z=LIDAR["height"])),
-            transform(stamp, "base_link", "imu_link", vector(z=0.48)),
-        ]}
+        transforms = []
+        for child, (x, y, z), (qx, qy, qz, qw) in SENSOR_TRANSFORMS:
+            item = transform(stamp, "base_link", child, vector(x, y, z))
+            item["transform"]["rotation"] = {"x": qx, "y": qy, "z": qz, "w": qw}
+            transforms.append(item)
+        return {"transforms": transforms}
 
     def samples(self, stamp):
         spread = self.settings["drift"] ** 2 + 0.001

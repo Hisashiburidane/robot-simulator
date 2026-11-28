@@ -35,7 +35,9 @@ uv run python -m sim --steps 100
 
 - [x] **L1-01** 统一仿真时间、系统时间和单调时间的职责。实现运行、暂停、继续、单步、重置、倍率和重置时的时钟跳变处理。 [ROS 2 Clock and Time](https://design.ros2.org/articles/clock_and_time.html) · [Simulation Interfaces](https://github.com/ros-simulation/simulation_interfaces) [代码入口](../sim/runtime.py)
 - [x] **L1-02** 定义 v1 场景文档和实体接口。可保存与加载仓库、走廊和训练场、起始位姿、种子、传感器参数及道具；可查询、生成、移动和删除道具/障碍物。每步按设备控制、底盘运动与碰撞、传感器采样的顺序执行。 [代码入口](../sim/scenario.py)
-- [ ] **L1-03** 核对国际单位制、相机光学坐标、坐标变换及发布权。建立 `map → odom → base_link → sensor` 树，并单独记录仿真真值。冻结 TF、 odom、scan、IMU 和 joint states 的最低契约。 [REP 103](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0103.rst) · [REP 105](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0105.rst) [代码入口](../sim/runtime.py)
+- [x] **L1-03** 核对国际单位制、相机光学坐标、坐标变换及发布权。建立 `map → odom → base_link → sensor` 树，并单独记录仿真真值。冻结 TF、 odom、scan、IMU 和 joint states 的最低契约。 [REP 103](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0103.rst) · [REP 105](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0105.rst) [代码入口](../sim/runtime.py)
+
+  实现记录：`map → odom` 由内置定位器发布，`odom → base_link` 由底盘里程计发布，`base_link → sensor` 只在 `/tf_static` 发布；真值单独使用 `world` 帧。激光、IMU、超声波和相机光学帧的静态外参集中维护在 `sim/engine.py`。平面仿真仅包含 x/y/yaw，传感器安装尺寸仍是当前模型近似值；原生 ROS 2 下的 TF 联调尚未验证。外部定位器接管 map→odom 的切换属于 L3-04，尚未完成。
 - [ ] **L1-04** 确定命令优先级、超时和断开时的行为。统一速度、位姿、步态、动作与手动控制的切换。为重复请求、导航抢占、服务超时和错误状态确定可测试的结果。 [代码入口](../sim/protocol.py)
 - [ ] **L1-05** 将 ROS 消息字段、单位、发布频率和帧名变成契约测试。覆盖自定义话题、服务、动作、参数、节点发现、消息大小、慢客户端和断线重连。 [rosbridge 协议](https://github.com/RobotWebTools/rosbridge_suite/blob/ros2/ROSBRIDGE_PROTOCOL.md) [代码入口](../tests/test_wire.py)
 
