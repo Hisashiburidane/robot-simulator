@@ -1,0 +1,223 @@
+import * as THREE from 'three'
+
+export type LocalMechId = 'variable' | 'heavy'
+export type MechForm = 'robot' | 'hybrid' | 'fighter'
+
+export const mechForms = [
+  { label: '人形', value: 'robot' },
+  { label: '半变形', value: 'hybrid' },
+  { label: '战机', value: 'fighter' },
+] satisfies { label: string; value: MechForm }[]
+
+const halfTurn = Math.PI / 2
+const lerp = THREE.MathUtils.lerp
+type ProfilePoint = [number, number]
+type Skin = Record<'armor' | 'trim' | 'frame' | 'mechanism' | 'glass' | 'light', THREE.MeshStandardMaterial>
+
+function skin(armor: number, trim: number, glass: number, light: number): Skin {
+  return {
+    armor: new THREE.MeshStandardMaterial({ color: armor, roughness: 0.54, metalness: 0.27 }),
+    trim: new THREE.MeshStandardMaterial({ color: trim, roughness: 0.62, metalness: 0.31 }),
+    frame: new THREE.MeshStandardMaterial({ color: 0x242b34, roughness: 0.6, metalness: 0.34 }),
+    mechanism: new THREE.MeshStandardMaterial({ color: 0x858b92, roughness: 0.47, metalness: 0.52 }),
+    glass: new THREE.MeshStandardMaterial({ color: glass, roughness: 0.25, metalness: 0.22 }),
+    light: new THREE.MeshStandardMaterial({ color: light, emissive: light, emissiveIntensity: 0.63, roughness: 0.4 }),
+  }
+}
+
+function mount(parent: THREE.Group, x = 0, y = 0, z = 0) {
+  const group = new THREE.Group()
+  group.position.set(x, y, z)
+  parent.add(group)
+  return group
+}
+
+function surface(parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.position.set(x, y, z)
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  parent.add(mesh)
+  return mesh
+}
+
+function block(parent: THREE.Group, material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) {
+  return surface(parent, new THREE.BoxGeometry(w, h, d), material, x, y, z)
+}
+
+function shell(parent: THREE.Group, material: THREE.Material, outline: ProfilePoint[], depth: number, x: number, y: number, z: number) {
+  const shape = new THREE.Shape()
+  outline.forEach(([u, v], index) => index ? shape.lineTo(u, -v) : shape.moveTo(u, -v))
+  shape.closePath()
+  const bevel = Math.min(depth / 6, 0.014)
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, steps: 1, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1,
+  })
+  geometry.rotateX(-halfTurn)
+  return surface(parent, geometry, material, x, y, z)
+}
+
+function ellipse(parent: THREE.Group, material: THREE.Material, radius: number, length: number, x: number, y: number, z: number, radiusEnd = radius) {
+  const geometry = new THREE.CylinderGeometry(radius, radiusEnd, length, 8)
+  geometry.rotateZ(halfTurn)
+  return surface(parent, geometry, material, x, y, z)
+}
+
+function head(parent: THREE.Group, color: Skin, size = 1) {
+  const unit = mount(parent)
+  unit.scale.setScalar(size)
+  shell(unit, color.armor, [[-0.08, -0.063], [0.054, -0.075], [0.084, -0.045], [0.081, 0.045], [0.044, 0.073], [-0.09, 0.063]], 0.12, 0, 0, 0)
+  block(unit, color.frame, 0.024, 0.053, 0.117, 0.082, 0.053, 0)
+  block(unit, color.light, 0.01, 0.016, 0.087, 0.096, 0.057, 0)
+  block(unit, color.trim, 0.051, 0.018, 0.098, 0.043, 0.005, 0)
+  return unit
+}
+
+function arm(parent: THREE.Group, color: Skin, size: number) {
+  const group = mount(parent)
+  group.scale.setScalar(size)
+  ellipse(group, color.mechanism, 0.057, 0.116, 0, 0, 0).rotation.y = halfTurn
+  shell(group, color.armor, [[-0.072, -0.044], [0.026, -0.060], [0.073, -0.041], [0.074, 0.049], [-0.048, 0.057]], 0.14, 0, -0.117, 0)
+  block(group, color.mechanism, 0.064, 0.06, 0.072, 0.012, -0.16, 0)
+  shell(group, color.armor, [[-0.06, -0.047], [0.066, -0.038], [0.076, 0.04], [-0.064, 0.053]], 0.093, 0.016, -0.263, 0)
+  block(group, color.frame, 0.09, 0.059, 0.103, 0.015, -0.301, 0)
+  block(group, color.trim, 0.018, 0.066, 0.059, 0.102, -0.208, 0)
+  return group
+}
+
+function exhaust(parent: THREE.Group, color: Skin, x: number, y: number, z: number, radius: number) {
+  ellipse(parent, color.mechanism, radius, 0.075, x, y, z, radius * 0.86)
+  ellipse(parent, color.frame, radius * 0.72, 0.01, x - 0.039, y, z)
+  ellipse(parent, color.light, radius * 0.49, 0.006, x - 0.046, y, z)
+}
+
+function buildVariable(model: THREE.Group, color: Skin) {
+  const fuselage = mount(model)
+  shell(fuselage, color.frame, [[-0.39, -0.16], [0.26, -0.14], [0.57, -0.051], [0.57, 0.051], [0.26, 0.14], [-0.39, 0.16]], 0.09, 0, -0.059, 0)
+  shell(fuselage, color.armor, [[-0.31, -0.135], [0.075, -0.166], [0.37, -0.09], [0.63, 0], [0.37, 0.09], [0.075, 0.166], [-0.31, 0.135]], 0.093, 0, 0.018, 0)
+  shell(fuselage, color.glass, [[-0.095, -0.08], [0.125, -0.073], [0.3, 0], [0.125, 0.073], [-0.095, 0.08]], 0.052, 0, 0.115, 0)
+  shell(fuselage, color.trim, [[0.35, -0.061], [0.59, -0.006], [0.64, 0], [0.59, 0.006], [0.35, 0.061]], 0.019, 0, 0.106, 0)
+  const deck = head(model, color, 0.91)
+
+  const limbs = [-1, 1].map((side) => {
+    const wing = mount(model)
+    shell(wing, color.armor, [[0.28, 0], [-0.12, side * 0.45], [-0.27, side * 0.48], [-0.23, side * 0.24], [-0.39, 0]], 0.036, 0, 0, 0)
+    shell(wing, color.trim, [[-0.12, side * 0.41], [-0.27, side * 0.45], [-0.27, side * 0.48], [-0.12, side * 0.45]], 0.009, 0, 0.042, 0)
+    block(wing, color.light, 0.056, 0.021, 0.012, -0.185, 0.032, side * 0.46)
+    const fin = shell(wing, color.frame, [[-0.28, 0], [-0.23, side * 0.11], [-0.38, side * 0.14], [-0.45, 0]], 0.028, 0.02, 0.036, side * 0.12)
+    fin.rotation.x = -side * 0.9
+
+    const leg = mount(model)
+    shell(leg, color.armor, [[0.12, -0.063], [-0.03, -0.091], [-0.4, -0.085], [-0.47, -0.06], [-0.47, 0.06], [-0.4, 0.085], [-0.03, 0.091], [0.12, 0.063]], 0.14, 0, -0.073, 0)
+    block(leg, color.frame, 0.167, 0.062, 0.134, 0.035, 0.08, 0)
+    block(leg, color.trim, 0.181, 0.026, 0.032, -0.24, 0.083, side * 0.055)
+    exhaust(leg, color, -0.46, 0, 0, 0.072)
+    const foot = mount(leg, -0.445)
+    block(foot, color.frame, 0.147, 0.07, 0.121, 0.051, -0.016, 0)
+    block(foot, color.mechanism, 0.073, 0.022, 0.102, 0.1, 0.029, 0)
+
+    return { side, wing, leg, foot, forearm: arm(model, color, 0.88) }
+  })
+
+  return (speed: number, gait: number, flight: number) => {
+    const upright = 1 - flight
+    const walker = 1 - Math.abs(flight * 2 - 1)
+    const swinging = Math.min(speed, 0.95) * upright
+    const grounded = upright - walker * 0.5
+    fuselage.position.set(lerp(0, 0.025, flight), lerp(0.89, 0.31, flight) + walker * 0.075, 0)
+    fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
+    deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
+    deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
+    for (const { side, wing, leg, foot, forearm } of limbs) {
+      const stride = Math.sin(gait + (side === 1 ? 0 : Math.PI)) * swinging
+      wing.position.set(lerp(-0.24, -0.015, flight), lerp(0.9, 0.39, flight), side * lerp(0.225, 0.167, flight))
+      wing.rotation.x = -side * 0.95 * grounded
+      wing.rotation.y = side * 0.46 * grounded
+      leg.position.set(lerp(-0.016, -0.172, flight), lerp(0.54, 0.32, flight) + 0.115 * walker, side * lerp(0.152, 0.24, flight))
+      leg.rotation.z = lerp(halfTurn, 0, flight) + walker * 0.27 + stride * 0.5
+      foot.rotation.z = -leg.rotation.z
+      foot.position.y = 0.08 * flight
+      foot.scale.setScalar(lerp(1, 0.38, flight))
+      forearm.position.set(lerp(0.017, -0.04, flight), lerp(1.007, 0.26, flight) + 0.04 * walker, side * lerp(0.275, 0.243, flight))
+      forearm.rotation.z = -stride * 0.32 - halfTurn * flight + 0.99 * walker
+    }
+  }
+}
+
+function buildHeavy(model: THREE.Group, color: Skin) {
+  const torso = mount(model, 0, 0.796)
+  shell(torso, color.frame, [[-0.166, -0.168], [0.08, -0.2], [0.204, -0.113], [0.204, 0.113], [0.073, 0.2], [-0.166, 0.168]], 0.23, 0, 0, 0)
+  shell(torso, color.armor, [[-0.18, -0.185], [0.14, -0.204], [0.245, -0.095], [0.245, 0.095], [0.14, 0.204], [-0.18, 0.185]], 0.079, 0, 0.174, 0)
+  shell(torso, color.armor, [[-0.156, -0.055], [0.201, -0.089], [0.228, -0.042], [0.228, 0.042], [0.201, 0.089], [-0.156, 0.055]], 0.106, 0, 0.062, 0)
+  block(torso, color.mechanism, 0.245, 0.081, 0.267, 0.015, -0.059, 0)
+  shell(model, color.armor, [[-0.116, -0.168], [0.118, -0.201], [0.167, -0.116], [0.167, 0.116], [0.118, 0.201], [-0.116, 0.168]], 0.096, 0, 0.629, 0)
+  const helmet = head(torso, color, 1.08)
+  helmet.position.set(0.03, 0.264, 0)
+  block(helmet, color.frame, 0.053, 0.085, 0.016, -0.03, 0.138, -0.047)
+
+  const limbs = [-1, 1].map((side) => {
+    for (let index = 0; index < 3; index++) {
+      block(torso, color.light, 0.016, 0.015, 0.052, 0.21, 0.078 + index * 0.024, side * 0.111)
+    }
+    const pod = mount(torso, -0.165, 0.074, side * 0.22)
+    shell(pod, color.trim, [[0.215, side * 0.018], [-0.05, side * 0.18], [-0.37, side * 0.23], [-0.28, 0]], 0.088, 0, 0.08, 0)
+    shell(pod, color.armor, [[0.21, side * 0.015], [-0.025, side * 0.218], [-0.35, side * 0.18], [-0.17, side * 0.032]], 0.047, 0, 0.159, 0)
+    pod.rotation.x = -side * 0.54
+    block(pod, color.frame, 0.19, 0.057, 0.111, -0.18, 0.034, side * 0.043)
+    exhaust(pod, color, -0.278, 0.032, side * 0.044, 0.051)
+
+    const upper = arm(torso, color, 1.17)
+    upper.position.set(0.026, 0.143, side * 0.25)
+    shell(upper, color.armor, [[-0.15, -0.07], [0.02, -0.115], [0.138, -0.05], [0.146, 0.043], [0.041, 0.109], [-0.134, 0.089]], 0.093, 0, -0.008, side * 0.037)
+    block(upper, color.trim, 0.112, 0.028, 0.036, 0.02, 0.09, side * 0.086)
+
+    const leg = mount(model, -0.018, 0.647, side * 0.143)
+    block(leg, color.frame, 0.101, 0.22, 0.107, 0, -0.115, 0)
+    shell(leg, color.armor, [[-0.059, -0.072], [0.084, -0.073], [0.113, -0.024], [0.101, 0.057], [-0.064, 0.072]], 0.178, 0.025, -0.198, 0)
+    const shin = mount(leg, 0.013, -0.275)
+    ellipse(shin, color.mechanism, 0.065, 0.164, 0.037, 0.038, 0).rotation.y = halfTurn
+    shell(shin, color.armor, [[-0.101, -0.091], [0.076, -0.085], [0.126, -0.035], [0.119, 0.053], [0.04, 0.1], [-0.096, 0.091]], 0.22, 0.024, -0.241, 0)
+    block(shin, color.trim, 0.02, 0.081, 0.057, 0.159, -0.092, 0)
+    shell(shin, color.frame, [[-0.103, -0.103], [0.16, -0.096], [0.228, -0.052], [0.228, 0.052], [0.16, 0.103], [-0.103, 0.103]], 0.068, 0.02, -0.359, 0)
+    return { side, upper, leg, shin }
+  })
+
+  return (speed: number, gait: number) => {
+    const amplitude = Math.min(speed, 0.95)
+    torso.position.y = 0.796 + amplitude * Math.sin(gait * 2) * 0.022
+    torso.rotation.x = Math.sin(gait) * amplitude * 0.045
+    for (const { side, upper, leg, shin } of limbs) {
+      const stride = Math.sin(gait + (side === 1 ? 0 : Math.PI)) * amplitude
+      upper.rotation.z = -stride * 0.46
+      upper.rotation.x = -side * 0.11
+      leg.rotation.z = stride * 0.56
+      shin.rotation.z = -Math.max(0, stride) * 0.71
+    }
+  }
+}
+
+export function createMech(id: LocalMechId, form: MechForm) {
+  const model = new THREE.Group()
+  const variable = id === 'variable'
+  const color = variable ? skin(0x396e7a, 0xf0b266, 0x153c51, 0x72eed5) : skin(0xb7b8a7, 0x4b5f53, 0x112426, 0xffbd66)
+  const animate = variable ? buildVariable(model, color) : buildHeavy(model, color)
+  const flightTarget = { robot: 0, hybrid: 0.5, fighter: 1 }
+  let flight = flightTarget[form]
+  let gait = 0
+  animate(0, 0, flight)
+  return {
+    model,
+    update(dt: number, speed: number, newForm: MechForm) {
+      gait += speed * dt * 12
+      flight = THREE.MathUtils.damp(flight, flightTarget[newForm], 5.6, dt)
+      animate(speed, gait, flight)
+    },
+    dispose() {
+      model.removeFromParent()
+      model.traverse((object) => {
+        if (object instanceof THREE.Mesh) object.geometry.dispose()
+      })
+      Object.values(color).forEach((material) => material.dispose())
+    },
+  }
+}

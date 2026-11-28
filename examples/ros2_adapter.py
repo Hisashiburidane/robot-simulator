@@ -1,0 +1,143 @@
+"""Expose the simulated sensors and controls to a native ROS 2 graph."""
+
+import argparse
+from base64 import b64decode
+from contextlib import suppress
+import json
+from math import inf, nan
+
+import rclpy
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.time import Time
+from rosgraph_msgs.msg import Clock
+from rosidl_runtime_py.convert import message_to_ordereddict
+from rosidl_runtime_py.set_message import set_message_fields
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu, JointState, LaserScan, Range
+from std_msgs.msg import Bool
+from tf2_msgs.msg import TFMessage
+from tf2_ros import Buffer, TransformException, TransformListener
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
+
+
+class SimulatorAdapter(Node):
+    def __init__(self, socket, cmd_topic, camera):
+        super().__init__("puppypi_sim_adapter")
+        self.socket = socket
+        self.cmd_topic = cmd_topic
+        self.map_frame = None
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        outputs = {
+            "/clock": (Clock, 10),
+            "/tf": (TFMessage, 50),
+            "/tf_static": (TFMessage, latched),
+            "/odom": (Odometry, 10),
+            "/scan": (LaserScan, qos_profile_sensor_data),
+            "/imu/data": (Imu, qos_profile_sensor_data),
+            "/joint_states": (JointState, 10),
+            "/ultrasonic": (Range, qos_profile_sensor_data),
+            "/touch": (Bool, 10),
+        }
+        if camera:
+            outputs.update({
+                "/image_raw": (Image, qos_profile_sensor_data),
+                "/image_raw/compressed": (CompressedImage, qos_profile_sensor_data),
+                "/camera_info": (CameraInfo, qos_profile_sensor_data),
+            })
+        self.outputs = {}
+        for topic, (kind, qos) in outputs.items():
+            self.outputs[topic] = (kind, self.create_publisher(kind, topic, qos))
+            socket.send(json.dumps({"op": "subscribe", "topic": topic}))
+
+        self.create_subscription(Twist, cmd_topic, self.command, 10)
+        self.create_subscription(OccupancyGrid, "/map", self.map, latched)
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.create_timer(0.01, self.read)
+        self.create_timer(0.2, self.localization)
+
+    def publish_remote(self, topic, msg):
+        self.socket.send(json.dumps({"op": "publish", "topic": topic, "msg": message_to_ordereddict(msg)}))
+
+    def command(self, msg):
+        self.publish_remote(self.cmd_topic, msg)
+
+    def map(self, msg):
+        self.map_frame = msg.header.frame_id
+        self.publish_remote("/map", msg)
+
+    def localization(self):
+        if not self.map_frame:
+            return
+        try:
+            transform = self.tf_buffer.lookup_transform(self.map_frame, "base_link", Time())
+        except TransformException:
+            return
+        msg = PoseStamped()
+        msg.header = transform.header
+        msg.pose.position.x = transform.transform.translation.x
+        msg.pose.position.y = transform.transform.translation.y
+        msg.pose.position.z = transform.transform.translation.z
+        msg.pose.orientation = transform.transform.rotation
+        self.publish_remote("/sim/localization", msg)
+
+    def read(self):
+        for _ in range(50):
+            try:
+                packet = json.loads(self.socket.recv(timeout=0))
+            except TimeoutError:
+                break
+            if packet["op"] == "status":
+                self.get_logger().warning(packet["msg"])
+            if packet["op"] != "publish":
+                continue
+            kind, publisher = self.outputs[packet["topic"]]
+            data = packet["msg"]
+            if kind is LaserScan:
+                maximum = data["range_max"]
+                data["ranges"] = [
+                    nan if value is None else inf if value >= maximum else float(value)
+                    for value in data["ranges"]
+                ]
+            elif kind in (Image, CompressedImage):
+                data["data"] = list(b64decode(data["data"]))
+            msg = kind()
+            if kind is TFMessage:
+                for entry in data["transforms"]:
+                    if entry["header"]["frame_id"] == "map":
+                        continue
+                    frame = TransformStamped()
+                    set_message_fields(frame, entry)
+                    msg.transforms.append(frame)
+            else:
+                set_message_fields(msg, data)
+            publisher.publish(msg)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default="ws://127.0.0.1:9090")
+    parser.add_argument("--cmd-topic", default="/cmd_vel", choices=["/cmd_vel", "/cmd_vel_nav"])
+    parser.add_argument("--camera", action="store_true", help="Relay image and camera calibration topics")
+    args, ros_args = parser.parse_known_args()
+    rclpy.init(args=ros_args)
+    try:
+        with connect(args.url, open_timeout=3, max_size=4 * 1024 * 1024) as socket:
+            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera)
+            try:
+                rclpy.spin(adapter)
+            finally:
+                adapter.destroy_node()
+    except (ConnectionClosed, OSError) as error:
+        raise SystemExit(f"Simulator connection closed: {error}") from error
+    finally:
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    with suppress(KeyboardInterrupt, ExternalShutdownException):
+        main()

@@ -1,0 +1,191 @@
+import asyncio
+from base64 import b64decode
+import json
+from math import hypot
+import socket
+from time import time_ns
+from types import SimpleNamespace
+import unittest
+
+from sim.engine import Simulator
+from sim.protocol import Bridge
+from sim.server import handle_client
+
+
+class VirtualRosTests(unittest.TestCase):
+    def setUp(self):
+        self.sim = Simulator()
+        self.bridge = Bridge(self.sim)
+        self.events = []
+        self.peer = self.bridge.attach(lambda raw: self.events.append(json.loads(raw)))
+
+    def send(self, peer=None, **packet):
+        self.bridge.receive(peer or self.peer, json.dumps(packet))
+
+    def tick(self, n=5):
+        for _ in range(n):
+            self.bridge.tick(self.sim.ticks * 20_000_000)
+
+    def subscribe(self, *topics):
+        for topic in topics:
+            self.send(op="subscribe", topic=topic)
+
+    def test_clients_exchange_custom_topics_and_services(self):
+        responses = []
+        server = self.bridge.attach(lambda raw: responses.append(json.loads(raw)))
+        self.send(server, op="advertise", topic="/experiment/value", type="std_msgs/String")
+        self.subscribe("/experiment/value")
+        self.send(server, op="publish", topic="/experiment/value", msg={"data": "sample"})
+        self.assertEqual(self.events[-1]["msg"], {"data": "sample"})
+        self.send(server, op="advertise_service", service="/experiment/compute", type="example_interfaces/srv/AddTwoInts")
+        self.send(op="call_service", service="/experiment/compute", args={"a": 2, "b": 5}, id="from_client")
+        request = responses[-1]
+        self.assertEqual(request["args"], {"a": 2, "b": 5})
+        self.send(server, op="service_response", service=request["service"], id=request["id"], values={"sum": 7})
+        self.assertEqual(self.events[-1]["id"], "from_client")
+        self.assertEqual(self.events[-1]["values"], {"sum": 7})
+        self.bridge.detach(server)
+        self.send(op="call_service", service="/rosapi/services")
+        self.assertNotIn("/experiment/compute", self.events[-1]["values"]["services"])
+
+    def test_parameters_and_external_action_echo(self):
+        self.send(op="call_service", service="/rosapi/set_param", args={"name": "/gain", "value": "2.4"})
+        self.send(op="call_service", service="/rosapi/get_param", args={"name": "/gain"})
+        self.assertEqual(self.events[-1]["values"]["value"], "2.4")
+        responses = []
+        server = self.bridge.attach(lambda raw: responses.append(json.loads(raw)))
+        self.send(server, op="advertise_action", action="/experiment/action", type="my_msgs/action/Trial")
+        self.send(op="send_action_goal", action="/experiment/action", id="goal", feedback=True, args={"target": 3})
+        request = responses[-1]
+        self.send(server, op="action_feedback", action=request["action"], id=request["id"], values={"progress": 0.4})
+        self.assertEqual(self.events[-1]["id"], "goal")
+        self.send(op="cancel_action_goal", action=request["action"], id="goal")
+        self.assertEqual(responses[-1]["op"], "cancel_action_goal")
+        self.assertEqual(self.events[-1]["status"], 5)
+
+    def test_vendor_pose_gait_and_waiting_action(self):
+        self.subscribe("/joint_states", "/sim/puppy")
+        self.send(op="publish", topic="/puppy_control/velocity", msg={"x": 12.0, "y": 0.0, "yaw_rate": 30})
+        self.assertAlmostEqual(self.sim.command.x, 0.12)
+        self.assertAlmostEqual(self.sim.command.yaw, 0.5235988, places=6)
+        self.send(op="publish", topic="/puppy_control/gait", msg={"mode": "march", "z_clearance": 4.0})
+        self.tick(10)
+        joints = next(item["msg"] for item in self.events if item.get("topic") == "/joint_states")
+        self.assertEqual(len(joints["name"]), 12)
+        self.assertTrue(any(joints["position"][:8]))
+        self.send(op="call_service", service="/puppy_control/runActionGroup", id="sit", args={"name": "sit.d6a", "wait": True})
+        self.assertFalse(any(item.get("id") == "sit" for item in self.events))
+        self.tick(70)
+        self.assertTrue(next(item for item in self.events if item.get("id") == "sit")["result"])
+
+    def test_navigation_goal_reaches_destination_and_can_be_cancelled(self):
+        self.send(op="send_action_goal", action="/navigate_to_pose", id="drive", feedback=True,
+                  args={"pose": {"position": {"x": 0.0, "y": -1.0}}})
+        self.tick(580)
+        result = next(item for item in self.events if item["op"] == "action_result")
+        self.assertEqual(result["status"], 4)
+        self.assertLess(hypot(self.sim.truth.x, self.sim.truth.y + 1.0), 0.12)
+        self.assertTrue(any(item["op"] == "action_feedback" for item in self.events))
+        self.send(op="send_action_goal", action="/navigate_to_pose", id="cancel", args={"pose": {"position": {"x": 2.9, "y": -2}}})
+        self.tick(10)
+        self.send(op="cancel_action_goal", action="/navigate_to_pose", id="cancel")
+        self.assertEqual(self.events[-1]["status"], 5)
+        self.assertIsNone(self.bridge.puppy.nav)
+
+    def test_camera_produces_raw_bytes_calibration_and_png(self):
+        self.bridge.service("/sim/configure", {"layout": "training"})
+        self.subscribe("/image_raw", "/image_raw/compressed", "/camera_info", "/sim/vision")
+        self.tick()
+        by_topic = {item["topic"]: item["msg"] for item in self.events if "topic" in item}
+        image = by_topic["/image_raw"]
+        rgb = b64decode(image["data"])
+        self.assertEqual(len(rgb), image["height"] * image["step"])
+        self.assertEqual(by_topic["/camera_info"]["width"], image["width"])
+        self.assertEqual(image["header"], by_topic["/camera_info"]["header"])
+        self.assertTrue(b64decode(by_topic["/image_raw/compressed"]["data"]).startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertTrue(any(item["kind"] == "block" for item in by_topic["/sim/vision"]["objects"]))
+
+    def test_mapper_takeover_and_fixture_interaction(self):
+        self.subscribe("/tf", "/map", "/touch", "/sim/puppy")
+        self.tick()
+        self.assertTrue(any(item.get("topic") == "/map" and item["msg"]["header"]["frame_id"] == "map" for item in self.events))
+        provider = self.bridge.attach(lambda _: None)
+        self.send(provider, op="publish", topic="/map", msg={"external": True})
+        self.tick(20)
+        self.assertEqual(json.loads(self.bridge.latest["/map"])["msg"], {"external": True})
+        self.bridge.detach(provider)
+        self.tick(20)
+        self.assertIn("info", json.loads(self.bridge.latest["/map"])["msg"])
+        x, y = self.sim.truth.x, self.sim.truth.y
+        self.bridge.service("/sim/fixtures", {"id": "block", "x": x + 0.6, "y": y})
+        self.bridge.service("/sim/arm", {"grip": True})
+        self.assertEqual(self.bridge.puppy.holding, "block")
+        self.bridge.service("/sim/arm", {"grip": False})
+        self.assertIsNone(self.bridge.puppy.holding)
+        self.bridge.service("/sim/fixtures", {"touch": True})
+        self.tick()
+        self.assertTrue([item for item in self.events if item.get("topic") == "/touch"][-1]["msg"]["data"])
+
+    def test_vision_fixture_mask_and_color_thresholds(self):
+        self.bridge.service("/sim/configure", {"layout": "training"})
+        self.bridge.service("/sim/fixtures", {"id": "person", "kind": "person", "x": 0.1, "y": -1.0, "size": 0.42})
+        self.subscribe("/sim/vision", "/sim/vision/mask")
+        self.tick()
+        frame = next(item["msg"] for item in self.events if item.get("topic") == "/sim/vision/mask")
+        self.assertIn(255, b64decode(frame["data"]))
+        self.assertEqual(len(b64decode(frame["data"])), frame["height"] * frame["width"])
+        self.assertTrue(any(item["kind"] == "block" and item["color"] == "red" for item in self.bridge.puppy.detect()))
+        self.bridge.service("/sim/color_threshold", {"color": "red", "min": [0, 0, 0], "max": [1, 1, 1]})
+        self.assertFalse(any(item["color"] == "red" for item in self.bridge.puppy.detect()))
+
+    def test_kinematics_and_choreography(self):
+        pose = self.bridge.service("/sim/kinematics", {"targets": [{"x": 0.0, "z": -0.18}] * 4})
+        self.assertEqual(len(pose["positions"]), 8)
+        self.bridge.service("/sim/actions", {
+            "name": "nod", "duration": 1.0,
+            "keyframes": [{"time": 0, "pose": {"pitch": 0.3}}, {"time": 0.5, "pose": {"pitch": -0.3}}],
+        })
+        self.send(op="send_action_goal", action="/sim/run_action", id="nod", args={"name": "nod"})
+        self.tick(15)
+        self.assertGreater(self.bridge.puppy.pose["pitch"], 0.2)
+        self.tick(25)
+        self.assertLess(self.bridge.puppy.pose["pitch"], -0.2)
+        self.tick(15)
+        self.assertEqual(self.events[-1]["status"], 4)
+
+
+class WebSocketTransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_json_over_real_websocket_frames(self):
+        try:
+            from websockets.asyncio.client import connect
+            from websockets.asyncio.server import Server, ServerConnection
+            from websockets.server import ServerProtocol
+        except ImportError:
+            self.skipTest("requires the project websockets dependency")
+
+        bridge = Bridge(Simulator())
+        bridge.emit("/tf_static", bridge.static_transforms(time_ns()))
+        server = Server(lambda connection: handle_client(bridge, connection))
+        # A connected socket pair exercises HTTP upgrade and frame handling without a listener.
+        server.server = SimpleNamespace(is_serving=lambda: True)
+        left, right = socket.socketpair()
+        loop = asyncio.get_running_loop()
+        transport, _ = await loop.create_connection(
+            lambda: ServerConnection(ServerProtocol(), server), sock=left
+        )
+        try:
+            async with connect("ws://127.0.0.1/rosbridge", sock=right, open_timeout=2) as client:
+                await client.send(json.dumps({"op": "call_service", "service": "/rosapi/action_servers", "id": "discover"}))
+                packet = json.loads(await asyncio.wait_for(client.recv(), 2))
+                self.assertIn("/navigate_to_pose", packet["values"]["action_servers"])
+                await client.send(json.dumps({"op": "subscribe", "topic": "/tf_static"}))
+                packet = json.loads(await asyncio.wait_for(client.recv(), 2))
+                self.assertIn("camera_optical_frame", [entry["child_frame_id"] for entry in packet["msg"]["transforms"]])
+                await client.send(json.dumps({
+                    "op": "call_service", "service": "/puppy_control/go_home", "id": "home",
+                }))
+                packet = json.loads(await asyncio.wait_for(client.recv(), 2))
+                self.assertTrue(packet["result"])
+        finally:
+            transport.close()
+            await asyncio.gather(*server.handlers.values(), return_exceptions=True)
