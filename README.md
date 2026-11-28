@@ -118,7 +118,7 @@ rviz2 -d examples/puppypi-slam.rviz --ros-args -p use_sim_time:=true \
 
 上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
-在 PuppyPi 上加载其 ROS 2 环境和厂商工作区后，可以用下列脚本记录系统、`puppy_control_msgs` 版本和当前 ROS 图，用于核对仿真接口。把脚本放到真机上的任意目录即可。它只读取包信息和发现话题、服务及动作。
+在 PuppyPi 上加载其 ROS 2 环境和厂商工作区后，可以用下列脚本记录系统、`puppy_control_msgs` 版本和当前 ROS 图，用于核对仿真接口。把脚本放到真机上的任意目录即可。它只读取包信息和发现话题、服务及动作。 [采集脚本](examples/puppypi_hardware_inventory.sh)
 
 ```sh
 bash puppypi_hardware_inventory.sh > puppypi-hardware-inventory.txt
@@ -215,6 +215,14 @@ rviz2 -d examples/puppypi-nav2.rviz --ros-args -p use_sim_time:=true
 ```
 
 在 RViz 用 `2D Pose Estimate` 将 AMCL 初始化在仓库起点 `(-3.0, -0.8)`，朝向正 X。确认地图、激光和 TF 后，用 `2D Goal Pose` 在约 `(-1.5, -0.8)` 设目标，观察全局代价地图、路径和机器人位姿。
+
+### RViz 容器验收
+
+```sh
+docker compose run --build --rm rviz-test
+```
+
+用例在容器的虚拟显示上启动原生 RViz2，并使用独立的模拟器。它检查两套预设的 ROS 订阅，使用 RViz 工具点选 AMCL 初始位姿和导航目标，并等待 Nav2 完成目标。结果、截图和节点日志写入 `runs/rviz-validation/`。
 
 ## Python 与 Rust 实现约定
 

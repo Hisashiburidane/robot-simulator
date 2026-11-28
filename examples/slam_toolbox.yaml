@@ -1,4 +1,4 @@
-# TODO(L3-03): Verify both RViz presets in a ROS 2 desktop session.
+# TODO(L3-03): Run the RViz container acceptance and inspect both rendered presets.
 slam_toolbox:
   ros__parameters:
     solver_plugin: solver_plugins::CeresSolver

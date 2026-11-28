@@ -70,7 +70,8 @@ class SmokeTest(Node):
             raise RuntimeError("LaserScan fields or namespaced frame are invalid")
         if not expected_static <= static_children:
             raise RuntimeError(f"static sensor TF is incomplete: {sorted(static_children)}")
-        if ("puppypi/odom", "puppypi/base_link") not in self.tf_edges:
+        # SLAM and the adapter publish separate TF messages and can be discovered in either order.
+        if not self.spin_until(lambda: ("puppypi/odom", "puppypi/base_link") in self.tf_edges, 5):
             raise RuntimeError("dynamic odom-to-base_link TF did not arrive")
         if self.camera_topics:
             self.check_camera()

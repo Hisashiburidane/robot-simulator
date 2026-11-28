@@ -96,3 +96,16 @@ services:
   nav2-recovery-test:
     <<: *nav2_test
     command: ["bash", "scripts/nav2-integration-container.sh", "recovery"]
+
+  rviz-test:
+    profiles: [ros2]
+    build:
+      context: .
+      dockerfile: Dockerfile.ros2
+      target: rviz
+    environment:
+      ROS_DOMAIN_ID: "57"
+      ROS_LOCALHOST_ONLY: "1"
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+    volumes:
+      - ./runs:/workspace/runs

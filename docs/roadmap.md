@@ -64,7 +64,9 @@ uv run python -m sim --steps 100
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
   SLAM 基础和回环用例已通过。原生 `/cmd_vel` 使仿真里程计移动约 0.57 米，SLAM Toolbox 发布有效地图和 `map → odom`，地图与定位均回传到 WebSocket。回环对照两组各生成 116 个扫描节点，只有开启回环的组出现连接节点 0 和 104 的约束。复查数据见 `runs/slam-loop/comparison.json`。 [SLAM 用例](../validation/ros2.json) · [回环对照](../validation/ros2-loop.json)
 
-  Nav2 仓库与走廊恢复用例均在 Humble 容器中通过。仓库验证了 AMCL 初始定位、代价地图膨胀、规划、约 0.17 米到点误差、取消后停车和 `Wait` 行为。走廊用例检测到路障并触发一次恢复，清障后原目标以约 0.24 米误差到达。报告见 `runs/nav2-smoke.json` 和 `runs/nav2-recovery-smoke.json`。待在 ROS 2 桌面实际检查两个 RViz 预设。 [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json) · [RViz 操作](../README.md#已有地图定位与-nav2)
+  Nav2 仓库与走廊恢复用例均在 Humble 容器中通过。仓库验证了 AMCL 初始定位、代价地图膨胀、规划、约 0.17 米到点误差、取消后停车和 `Wait` 行为。走廊用例检测到路障并触发一次恢复，清障后原目标以约 0.24 米误差到达。报告见 `runs/nav2-smoke.json` 和 `runs/nav2-recovery-smoke.json`。 [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json)
+
+  已在容器中启动 RViz2 并初始化 OpenGL。首轮验收发现 SLAM TF 到达顺序的竞态，代码已修复。待完成 `docker compose run --build --rm rviz-test` 的全流程复测和两套截图检查。 [RViz 容器验收](../README.md#rviz-容器验收)
 - [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
   `/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL。外部算法或真值模式下，由选中来源发布 `map → odom`。`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。SLAM Toolbox 和 AMCL 已在 L3-03 的对应容器用例中验证。
 

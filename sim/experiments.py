@@ -584,8 +584,8 @@ def source_revision() -> str:
     digest = sha256()
     root = Path(__file__).resolve().parents[1]
     patterns = (
-        "sim/**/*.py", "tests/**/*.py", "examples/**/*.py", "examples/**/*.yaml",
-        "scripts/**/*.sh", "models/**/*.urdf", "*.toml", "Dockerfile*",
+        "sim/**/*.py", "tests/**/*.py", "examples/**/*.py", "examples/**/*.yaml", "examples/**/*.rviz",
+        "scripts/**/*.sh", "scripts/**/*.py", "models/**/*.urdf", "*.toml", "Dockerfile*",
         "compose.yaml", "validation/**/*.json",
     )
     files = {path for pattern in patterns for path in root.glob(pattern) if path.is_file()}

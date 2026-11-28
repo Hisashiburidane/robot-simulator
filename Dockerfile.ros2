@@ -1,4 +1,4 @@
-FROM ros:humble-ros-base AS slam
+FROM ros:humble-ros-base AS ros-deps
 
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_PROJECT_ENVIRONMENT=/workspace/.venv-ros \
@@ -16,24 +16,46 @@ COPY pyproject.toml uv.lock ./
 RUN uv venv --python /usr/bin/python3 --system-site-packages /workspace/.venv-ros \
     && uv sync --frozen --python /usr/bin/python3 --no-install-project
 
+ENV PATH="/workspace/.venv-ros/bin:${PATH}"
+
+FROM ros-deps AS nav2-deps
+
+RUN apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install --no-install-recommends -y ros-humble-navigation2 ros-humble-nav2-bringup \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM nav2-deps AS rviz-deps
+
+RUN apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install --no-install-recommends -y ros-humble-rviz2 xvfb xdotool imagemagick \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM scratch AS ros-sources
+
+WORKDIR /workspace
 COPY sim ./sim
 COPY examples ./examples
 COPY validation ./validation
-COPY scripts/ros2-integration-container.sh ./scripts/ros2-integration-container.sh
-COPY scripts/slam-loop-integration-container.sh ./scripts/slam-loop-integration-container.sh
+COPY scripts/ros2-integration-container.sh scripts/slam-loop-integration-container.sh ./scripts/
 
-ENV PATH="/workspace/.venv-ros/bin:${PATH}"
+FROM ros-deps AS slam
+
+COPY --from=ros-sources /workspace /workspace
 
 RUN bash -c 'source /opt/ros/humble/setup.bash && python -c "import examples.ros2_adapter; import examples.ros2_smoke_test"'
 
 CMD ["python", "examples/ros2_adapter.py", "--url", "ws://simulator:9090", "--namespace", "puppypi"]
 
-FROM slam AS nav2
+FROM nav2-deps AS nav2
 
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y ros-humble-navigation2 ros-humble-nav2-bringup \
-    && rm -rf /var/lib/apt/lists/*
-
+COPY --from=ros-sources /workspace /workspace
 COPY scripts/nav2-integration-container.sh ./scripts/nav2-integration-container.sh
 
 CMD ["bash", "scripts/nav2-integration-container.sh"]
+
+FROM rviz-deps AS rviz
+
+COPY --from=ros-sources /workspace /workspace
+COPY scripts/rviz-integration-container.sh scripts/rviz_integration.py ./scripts/
+
+CMD ["bash", "scripts/rviz-integration-container.sh"]
