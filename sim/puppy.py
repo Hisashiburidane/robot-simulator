@@ -422,7 +422,6 @@ class PuppyPi:
 
     def publish(self, topic, msg, owner):
         if topic == "/puppy_control/velocity":
-            self.manual_override()
             x = velocity_axis(msg.get("x"), 35) / 100
             y = velocity_axis(msg.get("y"), 35) / 100
             yaw = radians(velocity_axis(msg.get("yaw_rate"), 100))

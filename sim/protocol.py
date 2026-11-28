@@ -25,6 +25,10 @@ TOPICS = {
 }
 VELOCITY = {"/cmd_vel", "/cmd_vel_nav"}
 EXTERNAL = {"/map", "/sim/localization"}
+SKILL_CONTROLS = {
+    "/lidar_app/set_running", "/color_tracking/enable_color_tracking",
+    "/color_tracking/stop", "/sim/skills",
+}
 LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech"}
 DISCOVERY = (
     "topics", "topic_type", "nodes", "services", "service_type", "action_servers", "action_type",
@@ -39,6 +43,7 @@ SERVICES = {
 }
 GRAPH_NAME = re.compile(r"/[A-Za-z_][\w]*(?:/[A-Za-z_][\w]*)*", re.ASCII)
 TYPE_NAME = re.compile(r"[A-Za-z_][\w]*/(?:(msg|srv|action)/)?[A-Za-z_][\w]*", re.ASCII)
+REQUEST_TIMEOUT = 8.0
 
 
 def name(value, label):
@@ -89,6 +94,7 @@ class Goal:
     provider: Peer | None = None
     group: str | None = None
     serial: int | None = None
+    deadline: float | None = None
 
 
 def message(op, **fields):
@@ -105,7 +111,7 @@ def object_or_empty(value, description):
     return value
 
 
-# TODO(L1-04): Route teleop, navigation and skills through one command arbitration policy.
+# TODO(L1-04): Add contract coverage for arbitration, disconnect and timeout outcomes.
 class Bridge:
     def __init__(self, simulator):
         self.simulator = simulator
@@ -261,11 +267,12 @@ class Bridge:
         peer.advertised.add(topic)
         if topic in VELOCITY:
             msg = self.simulator.drive(msg, peer)
-            self.preempt("nav")
-            self.puppy.manual_override()
+            self.take_control("manual")
         elif topic in COURSE_WRITES:
-            if topic in ("/puppy_control/velocity", "/goal_pose"):
-                self.preempt("nav")
+            if topic == "/goal_pose":
+                self.take_control("navigation")
+            elif topic == "/puppy_control/velocity":
+                self.take_control("manual")
             self.puppy.publish(topic, msg, peer)
         elif topic in EXTERNAL:
             self.external_map = peer
@@ -298,7 +305,7 @@ class Bridge:
                 return
             provider, _ = self.services[service]
             token = f"request:{next(self.sequence)}"
-            self.calls[token] = ServiceCall(peer, provider, service, identifier, monotonic() + 8)
+            self.calls[token] = ServiceCall(peer, provider, service, identifier, monotonic() + REQUEST_TIMEOUT)
             provider.send(message("call_service", service=service, args=args, id=token))
             return
         try:
@@ -363,9 +370,12 @@ class Bridge:
             previous_nav = self.puppy.nav
             if service == "/puppy_control/runActionGroup":
                 self.puppy.action_definition(args.get("name"))
-                self.preempt("pose")
+                self.take_control("pose")
             elif service == "/puppy_control/go_home":
-                self.preempt("pose")
+                self.take_control("manual")
+                self.take_control("pose")
+            elif service in SKILL_CONTROLS:
+                self.take_control("skill")
             values = self.puppy.service(service, args)
             if fixture_snapshot is not None:
                 identity = args["id"]
@@ -388,8 +398,7 @@ class Bridge:
                 return {"success": True}
         elif service != "/sim/scenario":
             raise ValueError("unknown service")
-        self.preempt("nav")
-        self.preempt("pose")
+        self.take_control("reset")
         self.puppy.reset()
         if service == "/sim/scenario":
             self.puppy.load_scenario_fixtures(scenario["fixtures"])
@@ -478,8 +487,10 @@ class Bridge:
             if operation == "action_feedback":
                 self.feedback(goal, values)
             else:
-                self.action_calls.pop(identifier)
                 status = packet.get("status", 4 if packet.get("result", True) is True else 6)
+                if type(status) is not int or status not in (4, 5, 6):
+                    raise ValueError("action result status must be succeeded (4), canceled (5), or aborted (6)")
+                self.action_calls.pop(identifier)
                 self.action_result(goal, status, values)
             return
         if operation == "cancel_action_goal":
@@ -498,19 +509,23 @@ class Bridge:
             if len(self.action_calls) >= 128:
                 raise ValueError("too many pending action goals")
             provider, _ = self.actions[action]
+            if any(item.client is peer and item.action == action and item.identifier == goal.identifier
+                   for item in self.action_calls.values()):
+                raise ValueError("an action goal with this id is already active")
             goal.provider = provider
+            goal.deadline = monotonic() + REQUEST_TIMEOUT
             self.action_calls[token] = goal
             provider.send(message("send_action_goal", id=token, action=action, action_type=spec, args=args, feedback=goal.feedback))
             return
         if action == "/sim/run_action":
             group = "pose"
             self.puppy.action_definition(args.get("name"))
-            self.preempt(group)
+            self.take_control(group)
             self.puppy.start_action(args.get("name"))
             goal.serial = self.puppy.action_serial
         else:
             group = "nav"
-            self.preempt(group)
+            self.take_control("navigation")
             targets = [args.get("pose")] if action == "/navigate_to_pose" else args.get("poses")
             if isinstance(targets, dict):
                 targets = targets.get("goals")
@@ -538,6 +553,29 @@ class Bridge:
             self.action_result(goal, 5, {"message": "goal cancelled"})
         else:
             self.preempt(goal.group)
+
+    def take_control(self, source):
+        """Apply the shared control policy before changing a motion channel.
+
+        Manual velocity stops navigation and autonomous skills. A new
+        navigation request replaces the previous navigation request. Posture
+        actions replace only posture actions, so they can run beside navigation.
+        Reset cancels both action groups.
+        """
+        if source == "manual":
+            self.preempt("nav")
+            self.puppy.manual_override()
+        elif source == "navigation":
+            self.preempt("nav")
+        elif source == "pose":
+            self.preempt("pose")
+        elif source == "reset":
+            self.preempt("nav")
+            self.preempt("pose")
+        elif source == "skill":
+            self.preempt("nav")
+        else:
+            raise ValueError(f"unknown control source: {source}")
 
     def preempt(self, group):
         goal = self.goals.pop(group, None)
@@ -590,6 +628,13 @@ class Bridge:
         })
 
     def action_updates(self, stamp):
+        now = monotonic()
+        for token, pending in list(self.action_calls.items()):
+            if pending.deadline is not None and now >= pending.deadline:
+                self.action_calls.pop(token)
+                if pending.provider in self.peers:
+                    pending.provider.send(message("cancel_action_goal", action=pending.action, id=token))
+                self.action_result(pending, 6, {"message": "action provider timed out"})
         if self.waiting and (self.puppy.action is None or self.waiting[2] != self.puppy.action_serial):
             peer, identifier, serial = self.waiting
             self.waiting = None
