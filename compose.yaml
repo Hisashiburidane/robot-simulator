@@ -53,3 +53,19 @@ services:
     command: ["sh", "scripts/test-physics-container.sh"]
     volumes:
       - ./runs:/workspace/runs
+
+  ros2-test:
+    profiles: [ros2]
+    build:
+      context: .
+      dockerfile: Dockerfile.ros2
+    command: ["bash", "scripts/ros2-integration-container.sh"]
+    environment:
+      ROS_DOMAIN_ID: "57"
+      ROS_LOCALHOST_ONLY: "1"
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+    volumes:
+      - ./runs:/workspace/runs
+    depends_on:
+      simulator:
+        condition: service_healthy

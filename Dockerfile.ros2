@@ -1,0 +1,26 @@
+FROM ros:humble-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    UV_PROJECT_ENVIRONMENT=/workspace/.venv-ros \
+    UV_PYTHON_DOWNLOADS=never \
+    PYTHONPATH=/workspace
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates python3-venv ros-humble-slam-toolbox \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
+
+WORKDIR /workspace
+COPY pyproject.toml uv.lock ./
+RUN uv venv --python /usr/bin/python3 --system-site-packages /workspace/.venv-ros \
+    && uv sync --frozen --python /usr/bin/python3 --no-install-project
+
+COPY sim ./sim
+COPY examples ./examples
+COPY validation ./validation
+COPY scripts/ros2-integration-container.sh ./scripts/ros2-integration-container.sh
+
+ENV PATH="/workspace/.venv-ros/bin:${PATH}"
+
+CMD ["bash", "-lc", "source /opt/ros/humble/setup.bash && exec python examples/ros2_adapter.py --url ws://simulator:9090 --namespace puppypi"]

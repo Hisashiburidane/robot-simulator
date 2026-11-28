@@ -32,7 +32,7 @@ class SimulatorAdapter(Node):
         self.cmd_topic = cmd_topic
         self.namespace = self.get_namespace().strip("/")
         self.map_frame = None
-        # TODO(L3-02): Verify simulated time, sensor QoS and late subscriber behavior on native ROS 2.
+        # TODO(L3-02): Verify optional camera and external-map QoS policies on native ROS 2.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         outputs = {
             "/clock": (Clock, 10),
@@ -125,6 +125,11 @@ class SimulatorAdapter(Node):
                 continue
             kind, publisher = self.outputs[packet["topic"]]
             data = packet["msg"]
+            if kind is TFMessage:
+                data["transforms"] = [
+                    entry for entry in data["transforms"]
+                    if entry.get("header", {}).get("frame_id") != "map"
+                ]
             self.namespace_frames(data)
             if kind is LaserScan:
                 maximum = data["range_max"]
@@ -137,8 +142,6 @@ class SimulatorAdapter(Node):
             msg = kind()
             if kind is TFMessage:
                 for entry in data["transforms"]:
-                    if entry["header"]["frame_id"] == "map":
-                        continue
                     frame = TransformStamped()
                     set_message_fields(frame, entry)
                     msg.transforms.append(frame)

@@ -144,6 +144,16 @@ docker compose --profile physics run --build --rm physics-test
 
 也可在本机通过 `uv sync --extra physics` 安装。PyBullet 当前发布包在 macOS/ARM 上需要从锁定的源码包编译；Docker 的 physics 目标预装 C/C++ 编译工具。当前 PuppyPi 连杆尺寸、质量、惯量和步态是可运行的近似模型，尚未用真机 CAD 与舵机记录校准；PyBullet 后端是实验/传感器开发入口，不代表真机动力学精度。
 
+## 原生 ROS 2 纯仿真联调
+
+该路径会在同一个 ROS 2 Humble 容器中启动 WebSocket 适配器、ROS 2 CLI、smoke test 和真正的 SLAM Toolbox 算法节点；底盘与传感器仍全部来自模拟器，不需要连接 PuppyPi 真机：
+
+```sh
+docker compose --profile ros2 up --build --abort-on-container-exit --exit-code-from ros2-test ros2-test
+```
+
+测试检查 ROS 2 `/clock` 与 `use_sim_time`、扫描/里程计/IMU/关节状态、晚加入订阅者收到静态 TF、命名空间，以及 `/cmd_vel` 是否驱动模拟里程计；还会启动 SLAM Toolbox 并等待它发布地图。结果保存在 `runs/ros2-smoke.json`，版本和 stdout/stderr 证据在 `runs/ros2-validation/`，适配器和算法日志分别在 `runs/ros2-adapter.log`、`runs/slam-toolbox.log`。该路径不验证 Nav2 或真机固件。
+
 ## Python 与 Rust 实现约定
 
 Python API 也支持共享场景的多机实验，`FleetRuntime.reset(scenario, (RobotSpawn("alpha", Planar(...)), ...))` 建立实例。2–16 台机器人使用各自的 ROS 命名空间和控制 owner；每台机器人都能在激光扫描中看到其他机器人，碰撞用矩形 footprint 近似。

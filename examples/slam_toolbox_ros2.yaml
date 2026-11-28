@@ -1,0 +1,18 @@
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    solver_plugin: solver_plugins::CeresSolver
+    map_frame: puppypi/map
+    odom_frame: puppypi/odom
+    base_frame: puppypi/base_link
+    scan_topic: /puppypi/scan
+    mode: mapping
+    resolution: 0.08
+    min_laser_range: 0.12
+    max_laser_range: 5.5
+    transform_publish_period: 0.05
+    map_update_interval: 0.5
+    minimum_time_interval: 0.15
+    minimum_travel_distance: 0.08
+    minimum_travel_heading: 0.12
+    do_loop_closing: true

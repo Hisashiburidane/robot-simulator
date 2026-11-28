@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 import argparse
+import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,9 @@ class CommandValidationCase:
         result = {
             "name": self.name, "backend": self.backend, "revision": environment["PUPPYPI_REVISION"],
             "python": sys.version.split()[0], "seed": self.seed,
+            "ros_distro": environment.get("ROS_DISTRO"),
+            "rmw_implementation": environment.get("RMW_IMPLEMENTATION"),
+            "websockets_version": importlib.metadata.version("websockets"),
             "command": self.command, "timeout_seconds": self.timeout,
             "elapsed_seconds": perf_counter() - started, "exit_code": code,
             "timed_out": timed_out, "passed": passed,
@@ -84,8 +88,6 @@ class CommandValidationCase:
 
 
 class ValidationRunner:
-    # TODO(L5-02): Add native ROS 2 integration and optional hardware cases to the container manifest.
-
     @staticmethod
     def load_manifest(path: Path) -> tuple[CommandValidationCase, ...]:
         try:
@@ -109,7 +111,9 @@ class ValidationRunner:
         evidence = tuple(case.run(output_dir) for case in cases)
         summary = {
             "format": "puppypi-validation-report-v1", "revision": source_revision(),
-            "python": sys.version.split()[0], "passed": all(item.passed for item in evidence),
+            "python": sys.version.split()[0], "ros_distro": os.environ.get("ROS_DISTRO"),
+            "rmw_implementation": os.environ.get("RMW_IMPLEMENTATION"),
+            "passed": all(item.passed for item in evidence),
             "cases": [{**asdict(item), "artifacts": [path.name for path in item.artifacts]} for item in evidence],
         }
         (output_dir / "report.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

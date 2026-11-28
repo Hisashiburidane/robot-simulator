@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "ros2-humble-slam-pure-sim",
+      "backend": "ros2-humble-slam-toolbox",
+      "command": ["python", "examples/ros2_smoke_test.py", "--require-map", "--output", "runs/ros2-smoke.json"],
+      "timeout": 60
+    }
+  ]
+}

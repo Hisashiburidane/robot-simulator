@@ -583,7 +583,13 @@ def source_revision() -> str:
         commit = "unversioned"
     digest = sha256()
     root = Path(__file__).resolve().parents[1]
-    for path in sorted([*root.glob("sim/*.py"), *root.glob("tests/*.py")]):
+    patterns = (
+        "sim/**/*.py", "tests/**/*.py", "examples/**/*.py", "examples/**/*.yaml",
+        "scripts/**/*.sh", "models/**/*.urdf", "*.toml", "Dockerfile*",
+        "compose.yaml", "validation/**/*.json",
+    )
+    files = {path for pattern in patterns for path in root.glob(pattern) if path.is_file()}
+    for path in sorted(files):
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(path.read_bytes())
     return f"{commit}+tree-sha256:{digest.hexdigest()}"

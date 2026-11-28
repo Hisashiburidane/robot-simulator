@@ -60,7 +60,9 @@ uv run python -m sim --steps 100
 - [ ] **L3-01** 选定参考的 ROS 2 发行版和 PuppyPi 固件版本，建立启动文件、ROS 参数、话题重映射和独立命名空间。用真机的接口清单核对 `puppy_control_msgs`、话题、服务和动作。 [代码入口](../examples/ros2_adapter.py)
   已提供 ROS 2 Humble 参考说明和可设 namespace、WebSocket 地址、速度话题及相机选项的 launch 文件；绝对 ROS 话题与 TF frame 会随命名空间重映射。剩余 TODO 仅是真机固件接口核对。
 - [ ] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
+  当前 Humble smoke test 已验证仿真时钟、use_sim_time、扫描/IMU QoS 和晚加入的 transient-local 静态 TF；剩余 TODO 是可选相机与外部地图 QoS。
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
+  已加入 Humble 容器联调，启动 SLAM Toolbox 并验证地图输出、话题、TF、仿真时间和速度闭环。TODO 留给 RViz 人工检查，以及 AMCL、已保存地图和 Nav2 的独立联调。
 - [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
   实现记录：`/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL；内置 TF 发布器在外部算法/真值模式关闭 `map→odom`，由选中来源注入；`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。原生 SLAM Toolbox/AMCL 的实际联调仍属 L3-03 验收。
 
@@ -77,8 +79,8 @@ uv run python -m sim --steps 100
 
 - [x] **L5-01** 加入多机实例、命名空间、共享场景与机器人之间的感知和碰撞。检查多客户端同时发命令与断线时的隔离。 [代码入口](../sim/fleet.py)
   实现记录：`FleetRuntime` 支持 2–16 个独立命名空间 ROS 图，统一场景时钟与静态地图，机器人碰撞盒参与底盘避碰和激光扫描；每机各自维护命令 owner、服务和连接，输出话题与 TF 帧自动加命名空间。逐 robot 同步步进，动态碰撞边界使用矩形近似。
-- [ ] **L5-02** 建立分层测试。包含纯仿真测试、WebSocket 线协议测试、真实 ROS 2 集成测试、场景回归以及可选的真机联调。保存输入、版本、随机种子、日志和结果。 [代码入口](../sim/validation.py)
-  已实现 Python/rosbridge/UI 构建的容器分层清单和可复查证据记录器，入口为 `validation/container.json` 与 `uv run python -m sim.validation`。ROS 2 和真机阶段仍需对应容器/硬件输入，保留 TODO。
+- [x] **L5-02** 建立分层测试。包含纯仿真测试、WebSocket 线协议测试、真实 ROS 2 集成测试、场景回归以及可选的真机联调。保存输入、版本、随机种子、日志和结果。 [代码入口](../sim/validation.py)
+  实现记录：`validation/container.json` 覆盖前端构建、Python/线协议套件和路线图；`validation/ros2.json` 运行真实 ROS 2 Humble + SLAM Toolbox 纯仿真联调。通用 manifest runner 保存命令、版本、种子、标准输出和结果；真机用例可按同一格式作为可选运行输入。
 - [x] **L5-03** 建立运行指标与诊断。记录步进耗时、传感器帧率、丢包、队列和连接状态，用固定负载检查性能，提供可复现的安装和依赖版本。 [代码入口](../sim/diagnostics.py) · [负载脚本](../examples/load_simulator.py)
   实现记录：`/sim/diagnostics` 暴露最近 500 个 tick 的步进耗时、话题帧率、连接数、待发队列和累计丢帧。`uv run python examples/load_simulator.py --clients 8 --seconds 20 --output runs/load.json` 可重复施加多订阅端负载并保存报告；结果受运行主机影响，不作跨机器性能承诺。
 - [ ] **L5-04** 以同一份场景、消息和实验契约验证候选 Rust 后端。对确定性数据做逐步对比，对随机传感器做统计对比。将差异记录为可复查的版本兼容信息。 [代码入口](../backends/rust/src/main.rs) · [Python 步进报告](../sim/__main__.py) · [对比接口](../sim/validation.py)
