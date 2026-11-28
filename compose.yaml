@@ -57,7 +57,7 @@ services:
     volumes:
       - ./runs:/workspace/runs
 
-  ros2-test:
+  ros2-test: &ros2_test
     profiles: [ros2]
     build:
       context: .
@@ -73,6 +73,10 @@ services:
     depends_on:
       simulator:
         condition: service_healthy
+
+  ros2-loop-test:
+    <<: *ros2_test
+    command: ["bash", "scripts/slam-loop-integration-container.sh"]
 
   nav2-test: &nav2_test
     profiles: [nav2]

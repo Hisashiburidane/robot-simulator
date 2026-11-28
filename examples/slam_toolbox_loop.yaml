@@ -1,0 +1,28 @@
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    solver_plugin: solver_plugins::CeresSolver
+    map_frame: puppypi/map
+    odom_frame: puppypi/odom
+    base_frame: puppypi/base_link
+    scan_topic: /puppypi/scan
+    mode: mapping
+    resolution: 0.08
+    min_laser_range: 0.12
+    max_laser_range: 5.5
+    transform_publish_period: 0.05
+    map_update_interval: 0.8
+    minimum_time_interval: 0.15
+    minimum_travel_distance: 0.12
+    minimum_travel_heading: 0.20
+    use_scan_barycenter: false
+    scan_buffer_size: 10
+    # Suppress near-chain links in both runs so they cannot be mistaken for loop constraints.
+    link_match_minimum_response_fine: 1.01
+    link_scan_maximum_distance: 1.5
+    loop_search_maximum_distance: 1.5
+    loop_match_minimum_chain_size: 6
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+    do_loop_closing: true

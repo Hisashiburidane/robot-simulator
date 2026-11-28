@@ -26,7 +26,7 @@ from websockets.sync.client import connect
 
 
 class SimulatorAdapter(Node):
-    def __init__(self, socket, cmd_topic, camera, namespace=""):
+    def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False):
         super().__init__("puppypi_sim_adapter", namespace=namespace)
         self.socket = socket
         self.cmd_topic = cmd_topic
@@ -51,6 +51,8 @@ class SimulatorAdapter(Node):
                 "/image_raw/compressed": (CompressedImage, qos_profile_sensor_data),
                 "/camera_info": (CameraInfo, qos_profile_sensor_data),
             })
+        if ground_truth:
+            outputs["/sim/ground_truth"] = (Odometry, 10)
         self.outputs = {}
         for topic, (kind, qos) in outputs.items():
             self.outputs[topic] = (kind, self.create_publisher(kind, self.topic_name(topic), qos))
@@ -168,11 +170,12 @@ def main():
     parser.add_argument("--cmd-topic", default="/cmd_vel", choices=["/cmd_vel", "/cmd_vel_nav"])
     parser.add_argument("--camera", action="store_true", default=os.environ.get("PUPPYPI_CAMERA", "").lower() in ("true", "1"),
                         help="Relay image and camera calibration topics")
+    parser.add_argument("--ground-truth", action="store_true", help="Relay simulator truth on /sim/ground_truth")
     args, ros_args = parser.parse_known_args()
     rclpy.init(args=ros_args)
     try:
         with connect(args.url, open_timeout=3, max_size=4 * 1024 * 1024) as socket:
-            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace)
+            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace, args.ground_truth)
             try:
                 rclpy.spin(adapter)
             finally:

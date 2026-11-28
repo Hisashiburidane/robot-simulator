@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "ros2-humble-slam-loop",
+      "backend": "ros2-humble-slam-toolbox",
+      "seed": 51,
+      "command": ["bash", "scripts/slam-loop-integration-container.sh", "run"],
+      "timeout": 540
+    }
+  ]
+}

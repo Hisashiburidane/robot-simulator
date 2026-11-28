@@ -161,6 +161,16 @@ docker compose --profile ros2 up --build --abort-on-container-exit --exit-code-f
 
 测试检查仿真时钟、扫描、里程计、IMU、关节状态、相机和晚加入订阅者的静态 TF。它发送速度指令检查模拟里程计变化，再确认 SLAM Toolbox 发布了有观测数据的地图和 `map→odom`，并检查地图和定位是否回到网页使用的 WebSocket。通过时会生成 `runs/ros2-smoke.json`。测试记录在 `runs/ros2-validation/`，适配器和算法日志分别写入 `runs/ros2-adapter.log`、`runs/slam-toolbox.log`。
 
+### SLAM 回环对照
+
+在独立的仿真实例里跑两次同一条仓库闭合路线。两次都使用带漂移的里程计与带噪声的雷达，SLAM Toolbox 参数仅切换 `do_loop_closing`。路线控制器使用仿真真值跟踪航点，算法节点使用雷达和里程计。
+
+```sh
+docker compose -p three-robot-slam-loop --profile ros2 up --build --abort-on-container-exit --exit-code-from ros2-loop-test ros2-loop-test
+```
+
+用例从原生 `graph_visualization` 中查找连接起步扫描与返程扫描的约束。两组都抑制普通近邻链连接，验收要求只有开启回环的一组出现这类约束。两组的地图、实际轨迹、位姿图、回访偏差和配置文件保存在 `runs/slam-loop/`，对照结论在 `runs/slam-loop/comparison.json`。
+
 ### 已有地图定位与 Nav2
 
 在独立的 Compose 项目中启动 Nav2 Humble 验收。它从仓库场景导出 PGM 和地图 YAML，加载同一场景，再启动 `map_server`、AMCL 和 Nav2。

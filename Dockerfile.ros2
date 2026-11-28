@@ -20,6 +20,7 @@ COPY sim ./sim
 COPY examples ./examples
 COPY validation ./validation
 COPY scripts/ros2-integration-container.sh ./scripts/ros2-integration-container.sh
+COPY scripts/slam-loop-integration-container.sh ./scripts/slam-loop-integration-container.sh
 
 ENV PATH="/workspace/.venv-ros/bin:${PATH}"
 
