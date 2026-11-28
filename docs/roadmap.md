@@ -37,7 +37,7 @@ uv run python -m sim --steps 100
 - [x] **L1-02** 定义 v1 场景文档和实体接口。可保存与加载仓库、走廊和训练场、起始位姿、种子、传感器参数及道具；可查询、生成、移动和删除道具/障碍物。每步按设备控制、底盘运动与碰撞、传感器采样的顺序执行。 [代码入口](../sim/scenario.py)
 - [x] **L1-03** 核对国际单位制、相机光学坐标、坐标变换及发布权。建立 `map → odom → base_link → sensor` 树，并单独记录仿真真值。冻结 TF、 odom、scan、IMU 和 joint states 的最低契约。 [REP 103](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0103.rst) · [REP 105](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0105.rst) [代码入口](../sim/runtime.py)
 
-  实现记录：默认由内置定位器发布 `map → odom`，底盘里程计发布 `odom → base_link`，传感器外参由 `/tf_static` 发布。真值单独使用 `world` 帧。激光、IMU、超声波和相机光学帧的外参集中维护在 `sim/engine.py`。平面仿真包含 x/y/yaw，传感器安装尺寸为近似值。外部定位器接管已实现于 L3-04，原生 ROS 2 下的 TF 联调仍待验收。
+  默认由内置定位器发布 `map → odom`，底盘里程计发布 `odom → base_link`，传感器外参由 `/tf_static` 发布。真值单独使用 `world` 帧。激光、IMU、超声波和相机光学帧的外参集中维护在 `sim/engine.py`。平面仿真包含 x/y/yaw，传感器安装尺寸为近似值。L3-03 的 SLAM Toolbox 容器用例已验证带命名空间的动态和静态 TF，并确认外部节点发布 `map → odom`。
 - [x] **L1-04** 确定命令优先级、超时和断开时的行为。统一速度、位姿、步态、动作与手动控制的切换。为重复请求、导航抢占、服务超时和错误状态确定可测试的结果。 [代码入口](../sim/protocol.py)
 
   验证：容器测试 `docker compose run --build --rm test`。覆盖入口与抢占、超时、重复目标 ID、非法终态、断开和导航取消的断言位于 `tests/test_virtual_ros.py`。
@@ -59,12 +59,12 @@ uv run python -m sim --steps 100
 
 - [ ] **L3-01** 选定参考的 ROS 2 发行版和 PuppyPi 固件版本，建立启动文件、ROS 参数、话题重映射和独立命名空间。用真机的接口清单核对 `puppy_control_msgs`、话题、服务和动作。 [代码入口](../examples/ros2_adapter.py)
   已提供 ROS 2 Humble 参考说明和可设 namespace、WebSocket 地址、速度话题及相机选项的 launch 文件；绝对 ROS 话题与 TF frame 会随命名空间重映射。剩余 TODO 仅是真机固件接口核对。
-- [ ] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
-  Humble 容器用例已覆盖仿真时钟、扫描和 IMU、相机及晚加入订阅者的静态 TF。当前会话的 OrbStack socket 拒绝访问，尚无容器执行结果。
+- [x] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
+  `ros2-test` 已在 ROS 2 Humble 和 Fast DDS 下通过。容器验证了仿真时钟、扫描、IMU、里程计、关节状态、原始及压缩图像、相机内参和晚加入订阅者接收静态 TF。汇总见 `runs/ros2-validation/report.json`，观测数据见 `runs/ros2-smoke.json`。 [容器用例](../validation/ros2.json)
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
-  SLAM 用例检查话题、TF、速度闭环以及地图和定位返回 WebSocket。回环对照用例比较启用和关闭回环后连接起步与返程的位姿图约束。Nav2 仓库用例检查 AMCL、代价地图膨胀、规划、到点和取消。走廊用例检查障碍、导航恢复和清障后到点。各用例均待容器实跑。SLAM 和 Nav2 的 RViz 预设已提供，图形检查仍待实际操作。 [SLAM 用例](../validation/ros2.json) · [回环对照](../validation/ros2-loop.json) · [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json)
+  SLAM 基础用例已通过。原生 `/cmd_vel` 使仿真里程计移动约 0.57 米，SLAM Toolbox 发布有效地图和 `map → odom`，地图与定位均回传到 WebSocket。待运行的用例包括 `ros2-loop-test`（比较起步与返程的位姿图约束）、`nav2-test`（AMCL、代价地图、规划、到点和取消）和 `nav2-recovery-test`（障碍、恢复和清障后到点）。SLAM 和 Nav2 的 RViz 预设已提供，待人工验证。 [SLAM 用例](../validation/ros2.json) · [回环对照](../validation/ros2-loop.json) · [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json)
 - [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
-  实现记录：`/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL；内置 TF 发布器在外部算法/真值模式关闭 `map→odom`，由选中来源注入；`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。原生 SLAM Toolbox/AMCL 的实际联调仍属 L3-03 验收。
+  `/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL。外部算法或真值模式下，由选中来源发布 `map → odom`。`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。SLAM Toolbox 基础联调已通过，AMCL 待 L3-03 的 Nav2 容器用例验证。
 
 ## L4 机器人模型与硬件
 

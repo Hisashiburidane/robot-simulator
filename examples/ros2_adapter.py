@@ -32,7 +32,6 @@ class SimulatorAdapter(Node):
         self.cmd_topic = cmd_topic
         self.namespace = self.get_namespace().strip("/")
         self.map_frame = None
-        # TODO(L3-02): Run the Humble sensor, timing and QoS checks, including the optional camera.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         outputs = {
             "/clock": (Clock, 10),
