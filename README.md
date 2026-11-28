@@ -154,6 +154,16 @@ docker compose --profile ros2 up --build --abort-on-container-exit --exit-code-f
 
 测试检查仿真时钟、扫描、里程计、IMU、关节状态、相机和晚加入订阅者的静态 TF。它发送速度指令检查模拟里程计变化，再确认 SLAM Toolbox 发布了有观测数据的地图和 `map→odom`，并检查地图和定位是否回到网页使用的 WebSocket。通过时会生成 `runs/ros2-smoke.json`。测试记录在 `runs/ros2-validation/`，适配器和算法日志分别写入 `runs/ros2-adapter.log`、`runs/slam-toolbox.log`。
 
+### 已有地图定位与 Nav2
+
+在独立的 Compose 项目中启动 Nav2 Humble 验收。它从仓库场景导出 PGM 和地图 YAML，加载同一场景，再启动 `map_server`、AMCL 和 Nav2。
+
+```sh
+docker compose -p three-robot-nav2 --profile nav2 up --build --abort-on-container-exit --exit-code-from nav2-test nav2-test
+```
+
+用例向 AMCL 发送初始位姿，检查定位结果和全局代价地图的膨胀，调用规划动作，然后验证一次到点和一次有反馈的中途取消。它还单独调用 `Wait` 恢复行为验证行为服务。地图、日志及报告分别在 `runs/nav2-warehouse/`、`runs/nav2-*.log` 和 `runs/nav2-validation/`。通过时生成 `runs/nav2-smoke.json`。障碍触发的自主恢复另行验收。
+
 ## Python 与 Rust 实现约定
 
 Python API 也支持共享场景的多机实验，`FleetRuntime.reset(scenario, (RobotSpawn("alpha", Planar(...)), ...))` 建立实例。2–16 台机器人使用各自的 ROS 命名空间和控制 owner；每台机器人都能在激光扫描中看到其他机器人，碰撞用矩形 footprint 近似。

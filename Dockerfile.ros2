@@ -1,4 +1,4 @@
-FROM ros:humble-ros-base
+FROM ros:humble-ros-base AS slam
 
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_PROJECT_ENVIRONMENT=/workspace/.venv-ros \
@@ -24,3 +24,13 @@ COPY scripts/ros2-integration-container.sh ./scripts/ros2-integration-container.
 ENV PATH="/workspace/.venv-ros/bin:${PATH}"
 
 CMD ["bash", "-lc", "source /opt/ros/humble/setup.bash && exec python examples/ros2_adapter.py --url ws://simulator:9090 --namespace puppypi"]
+
+FROM slam AS nav2
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ros-humble-navigation2 ros-humble-nav2-bringup \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY scripts/nav2-integration-container.sh ./scripts/nav2-integration-container.sh
+
+CMD ["bash", "scripts/nav2-integration-container.sh"]

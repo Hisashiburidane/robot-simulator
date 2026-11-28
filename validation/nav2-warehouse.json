@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "layout": "warehouse",
+  "seed": 51,
+  "initial_pose": {"x": -3.0, "y": -0.8, "yaw": 0.0},
+  "sensor": {"noise": 0.0, "dropout": 0.0, "drift": 0.0},
+  "fixtures": []
+}

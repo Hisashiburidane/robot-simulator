@@ -8,6 +8,7 @@ from sim.world import LIDAR, WORLD, obstacles
 
 TICK = 0.02
 WATCHDOG_TICKS = 25  # 500 ms at 50 Hz
+BASE_COLLISION_RADIUS = 0.62
 PRESETS = {
     "ideal": {"noise": 0.0, "dropout": 0.0, "drift": 0.0},
     "noisy": {"noise": 0.10, "dropout": 0.15, "drift": 0.12},
@@ -164,9 +165,9 @@ class Simulator:
         c, s = cos(yaw), sin(yaw)
         target_x = x + (command.x * c - command.y * s) * TICK
         target_y = y + (command.x * s + command.y * c) * TICK
-        if not any(box.touches(target_x, y, 0.62) for box in self.boxes):
+        if not any(box.touches(target_x, y, BASE_COLLISION_RADIUS) for box in self.boxes):
             truth.x = target_x
-        if not any(box.touches(truth.x, target_y, 0.62) for box in self.boxes):
+        if not any(box.touches(truth.x, target_y, BASE_COLLISION_RADIUS) for box in self.boxes):
             truth.y = target_y
         self.collision = truth.x != target_x or truth.y != target_y
         truth.yaw = atan2(sin(yaw + command.yaw * TICK), cos(yaw + command.yaw * TICK))

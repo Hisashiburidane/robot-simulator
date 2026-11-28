@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "ros2-humble-nav2-warehouse",
+      "backend": "ros2-humble-nav2",
+      "seed": 51,
+      "command": ["python", "examples/nav2_smoke_test.py", "validation/nav2-warehouse.json", "--output", "runs/nav2-smoke.json"],
+      "timeout": 360
+    }
+  ]
+}
