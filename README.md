@@ -172,14 +172,14 @@ Python 版在下列位置分层。Rust 版可以使用同一份场景和外部�
 | `/cmd_vel`、`/cmd_vel_nav` | `geometry_msgs/msg/Twist` | `linear.x` 前进、`linear.y` 左移、`angular.z` 逆时针。两者是同一个模拟控制输入。最后一条命令有效，500 ms 无新指令或发送端断开后停止。 |
 | `/scan` | `sensor_msgs/msg/LaserScan` | 10 Hz、180 束、最大量程 5.5 m。丢失的束为 `null`，超量程为 `range_max`。ROS 适配器分别转为 NaN 和正无穷。 |
 | `/odom`、`/imu/data` | `nav_msgs/msg/Odometry`、`sensor_msgs/msg/Imu` | 与扫描共用时间戳。位置用米，角度用弧度，旋转用四元数。 |
-| `/tf`、`/tf_static` | `tf2_msgs/msg/TFMessage` | 动态 `odom → base_link`，静态 `base_link → laser / imu_link`。晚加入的订阅者立即收到静态 TF。 |
+| `/tf`、`/tf_static` | `tf2_msgs/msg/TFMessage` | 动态 TF 为 `map → odom → base_link`，其中 `map → odom` 由内置扫描匹配器提供；关闭内置建图后只发布 `odom → base_link`。静态 TF 为 `base_link → laser / imu_link / ultrasonic_link / camera_optical_frame`，由仿真器发布，时间戳为零。 |
 | `/sim/state` | 实验台 JSON | `protocol: 1`、实验编号 `run`、`layout`、`settings`、`truth`、`odom`、`velocity`、`collision`、`active`、`error`、`sim_time_ns`、`paused`、`rate`。 |
 | `/sim/map` | `nav_msgs/msg/OccupancyGrid` | 用里程计和激光生成的参考栅格，坐标系为 `odom`。 |
 | `/map`、`/sim/localization` | `nav_msgs/msg/OccupancyGrid`、`geometry_msgs/msg/PoseStamped` | 默认由内置扫描匹配产生。外部算法发布后接管输出，断开后恢复内置。 |
 
 `/rosapi/topics` 和 `/rosapi/topic_type` 用于发现接口。`/sim/pause`、`/sim/resume` 控制运行状态，`/sim/step` 在暂停时推进一个 20 ms 固定步，`/sim/set_rate` 接收 `{"rate": 0.5}` 设置 0.1–4.0 倍速。顶部控制条也能调用这些服务。`/clock` 和其他 ROS 消息时间戳均使用仿真时间，起点为零；单调时钟只用于调度循环和服务超时，不向 ROS 消息提供时间戳。重置会让仿真时间回到零并发布新的 `/clock`，暂停状态和速度倍率保持不变。使用 ROS 客户端时，将节点的 `use_sim_time` 参数设为 `true`。
 
-`/sim/configure` 接受可选的 `layout`（`warehouse`、`corridor` 或 `training`）、`preset`（`ideal` 或 `noisy`）、`noise`（0–0.25 m）、`dropout`（0–0.5）、`drift`（0–0.25）。`/sim/reset` 恢复场景的起始位姿和种子、停止运动并清空实验内的地图，保留场景与传感器参数。切换场景时也会重置。
+`/sim/configure` 接受可选的 `layout`（`warehouse`、`corridor` 或 `training`）、`preset`（`ideal` 或 `noisy`）、`noise`（0–0.25 m）、`dropout`（0–0.5）、`drift`（0–0.25）。`/sim/reset` 恢复场景的起始位姿和种子、停止运动并清空实验内的地图，保留场景、传感器参数和当前道具状态。切换场景时也会重置。
 
 `/sim/scenario` 的 `action: "get"` 返回完整 v1 场景；`action: "load"` 接收 `scenario` 对象。场景包含布局、0–4294967295 的随机种子、以米和弧度表示的起始位姿、传感器噪声参数，以及最多 24 个带类型、颜色和位置的实体。加载前会验证整个文档，版本不符或字段无效时拒绝加载。`/sim/entities` 查询实体；`/sim/fixtures` 负责创建、移动和删除实体，例如 `{"id":"box1","kind":"obstacle","color":"red","x":1,"y":0,"size":0.4,"z":0}`，删除时使用 `{"id":"box1","remove":true}`。障碍物会同步加入激光遮挡和底盘碰撞模型。
 

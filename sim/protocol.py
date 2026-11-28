@@ -8,6 +8,7 @@ from time import monotonic
 
 from sim.engine import TICK, header
 from sim.mapping import ScanMapper
+from sim.perception import Fixture
 from sim.puppy import COURSE_ACTIONS, COURSE_SERVICES, COURSE_TOPICS, COURSE_WRITES
 from sim.runtime import SAMPLE_TICKS, SimulationRuntime
 from sim.scenario import validate as validate_scenario
@@ -355,6 +356,9 @@ class Bridge:
             self.action_updates(self.runtime.sim_time_ns)
             return {"success": True, "steps": 1, "sim_time_ns": self.runtime.sim_time_ns}
         elif service in COURSE_SERVICES:
+            fixture_snapshot = None
+            if service == "/sim/fixtures" and isinstance(args.get("id"), str):
+                fixture_snapshot = {key: asdict(item) for key, item in self.puppy.objects.items()}
             previous_nav = self.puppy.nav
             if service == "/puppy_control/runActionGroup":
                 self.puppy.action_definition(args.get("name"))
@@ -362,12 +366,19 @@ class Bridge:
             elif service == "/puppy_control/go_home":
                 self.preempt("pose")
             values = self.puppy.service(service, args)
+            if fixture_snapshot is not None:
+                identity = args["id"]
+                if args.get("remove") is True:
+                    fixture_snapshot.pop(identity, None)
+                else:
+                    fixture_snapshot[identity] = asdict(self.puppy.objects[identity])
             if previous_nav is not None and self.puppy.nav is None:
                 self.preempt("nav")
             if service in ("/sim/mapping", "/sim/localizer"):
                 self.clear_map()
             return values
         elif service == "/sim/reset":
+            fixture_snapshot = {key: asdict(item) for key, item in self.puppy.objects.items()}
             self.simulator.reset()
         elif service == "/sim/configure":
             previous = self.simulator.run
@@ -381,11 +392,18 @@ class Bridge:
         self.puppy.reset()
         if service == "/sim/scenario":
             self.puppy.load_scenario_fixtures(scenario["fixtures"])
+        elif service == "/sim/reset":
+            self.restore_fixture_snapshot(fixture_snapshot)
         for topic in ("/sim/state", "/sim/puppy", "/sim/map", "/plan", "/sim/speech"):
             self.latest.pop(topic, None)
         self.clear_map()
         self.publish_runtime_status()
         return {"success": True}
+
+    def restore_fixture_snapshot(self, fixtures):
+        self.puppy.objects = {identity: Fixture(**item) for identity, item in fixtures.items()}
+        self.puppy.holding = None
+        self.puppy.update_collision_objects()
 
     def scenario_document(self):
         return {
