@@ -130,11 +130,11 @@ export function useSimulation() {
   }), [send])
   const stop = useCallback(() => drive(stationary), [drive])
   const configure = (args: Controls) => send({ op: 'call_service', service: '/sim/configure', args })
-  const setCameraStream = (enabled: boolean) => {
+  const setCameraStream = useCallback((enabled: boolean) => {
     cameraEnabled.current = enabled
     if (!enabled) setCamera(undefined)
     send({ op: enabled ? 'subscribe' : 'unsubscribe', topic: '/image_raw/compressed' })
-  }
+  }, [send])
   const reset = () => replayFrames ? restartReplay.current() : send({ op: 'call_service', service: '/sim/reset' })
   const togglePause = () => {
     pause.current = !pause.current

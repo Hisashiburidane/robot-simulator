@@ -11,6 +11,8 @@ export type SimState = {
   collision: boolean
   active: boolean
   error: number
+  paused?: boolean
+  rate?: number
 }
 export type Scan = {
   angle_min: number

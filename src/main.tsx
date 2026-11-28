@@ -11,7 +11,7 @@ import theme from 'antd/es/theme'
 import { Arena } from './Arena'
 import { Drive } from './Drive'
 import { MapView } from './MapView'
-import { RosLab } from './RosLab'
+import { PuppyDevices, RosConsole } from './RosLab'
 import { mechForms, type MechForm } from './mechModels'
 import { bridgeUrl, type Settings } from './protocol'
 import { modelOptions, type RobotModelId } from './robotModels'
@@ -26,6 +26,13 @@ const sliders = [
   { key: 'dropout', label: '扫描点丢失', multiplier: 100, maximum: 50, unit: '%' },
   { key: 'drift', label: '里程计漂移', multiplier: 100, maximum: 25, unit: '%' },
 ] as const
+const workspaces = [
+  { label: 'ROS 工作台', value: 'ros', description: '浏览虚拟 ROS 图，向 PuppyPi 发送命令并查看返回消息。' },
+  { label: '机器人与设备', value: 'robot', description: '驾驶 PuppyPi，练习姿态、步态、相机和机械臂控制。' },
+  { label: '雷达与 SLAM', value: 'mapping', description: '观察激光、里程计和建图结果，比较传感器干扰。' },
+] as const
+type Workspace = typeof workspaces[number]['value']
+const rates = [0.1, 0.25, 0.5, 1, 2, 4]
 
 function Icon({ name }: { name: 'lab' | 'view' | 'map' | 'drive' | 'sliders' }) {
   const paths = {
@@ -50,6 +57,7 @@ function Panel({ icon, title, action, children, className = '' }: {
 function App() {
   const sim = useSimulation()
   const { state } = sim
+  const [workspace, setWorkspace] = useState<Workspace>('ros')
   const [showScan, setShowScan] = useState(true)
   const [cameraReset, setCameraReset] = useState(0)
   const [focusModel, setFocusModel] = useState(0)
@@ -63,6 +71,11 @@ function App() {
   const [copied, setCopied] = useState(false)
   const [draft, setDraft] = useState<Partial<Settings>>({})
   const ready = sim.connected && Boolean(state)
+  const page = workspaces.find(({ value }) => value === workspace)!
+  const mapping = sim.replay || workspace === 'mapping'
+  const liveRate = state?.rate ?? 1
+  const rateOptions = rates.includes(liveRate) ? rates : [...rates, liveRate].sort((a, b) => a - b)
+  const call = (service: string, args: object = {}) => sim.send({ op: 'call_service', service, args })
   function copyAddress() {
     navigator.clipboard.writeText(bridgeUrl).then(() => {
       setCopied(true)
@@ -80,33 +93,42 @@ function App() {
       </div>
     </header>
     <main className="frame workspace">
+      {!sim.replay && <nav className="workspace-nav" aria-label="实验台视图">
+        <Segmented<Workspace> value={workspace} options={workspaces.map(({ label, value }) => ({ label, value }))}
+          onChange={(next) => { setWorkspace(next); setPickGoal(false) }} />
+      </nav>}
       <div className="intro">
-        <div><h1>机器人实验台</h1><p>{sim.replay ? '回放 Python 仿真记录，观察激光扫描、参考地图和里程计偏差。' : '驾驶虚拟 PuppyPi，观察雷达、里程计与 SLAM 的差异。'}</p></div>
-        <div className="view-actions">
+        <div><h1>{sim.replay ? '仿真回放' : page.label}</h1>
+          <p>{sim.replay ? '回放 Python 仿真记录，观察激光扫描、参考地图和里程计偏差。' : page.description}</p></div>
+        <div className="view-actions runtime-controls">
           {sim.replay && <Button onClick={sim.togglePause}>{sim.paused ? '继续' : '暂停'}</Button>}
           {!sim.replay && <>
-            <Button disabled={!ready} onClick={() => sim.send({ op: 'call_service', service: '/sim/pause', args: {} })}>暂停仿真</Button>
-            <Button disabled={!ready} onClick={() => sim.send({ op: 'call_service', service: '/sim/resume', args: {} })}>继续仿真</Button>
-            <Button disabled={!ready} onClick={() => sim.send({ op: 'call_service', service: '/sim/step', args: {} })}>单步</Button>
-            <Select aria-label="仿真速度" size="small" defaultValue={1} disabled={!ready}
-              options={[0.25, 0.5, 1, 2, 4].map((rate) => ({ value: rate, label: `${rate}×` }))}
-              onChange={(rate) => sim.send({ op: 'call_service', service: '/sim/set_rate', args: { rate } })} />
+            <Button disabled={!ready} onClick={() => call(state?.paused ? '/sim/resume' : '/sim/pause')}>
+              {state?.paused ? '继续仿真' : '暂停仿真'}
+            </Button>
+            <Button disabled={!ready} onClick={() => call('/sim/step')}>单步</Button>
+            <Select aria-label="仿真速度" value={liveRate} disabled={!ready}
+              options={rateOptions.map((rate) => ({ value: rate, label: `${rate}×` }))}
+              onChange={(rate) => call('/sim/set_rate', { rate })} />
           </>}
           <Button disabled={!ready && !sim.replay} onClick={() => { setDraft({}); sim.reset() }}>{sim.replay ? '重播' : '重置实验'}</Button>
         </div>
       </div>
       {!sim.connected && !sim.replay && <Alert type="info" className="offline" showIcon message={<span>仿真器尚未连接。使用 <code>pnpm dev</code> 启动完整实验台。</span>} />}
       {sim.error && <Alert type="error" showIcon message={sim.error} />}
-      <div className="workspace-grid">
+      {!sim.replay && <div hidden={workspace !== 'ros'} className="ros-workspace">
+        <Panel icon="lab" title="ROS 接口与消息"><RosConsole /></Panel>
+      </div>}
+      <div className={mapping ? 'workspace-grid' : 'stack'}>
         <div className="stack">
           <Panel icon="view" title="仿真视图" className="arena-panel" action={
             <div className="view-actions">
-              <label>激光束 <Switch size="small" checked={showScan} onChange={setShowScan} aria-label="显示激光束" /></label>
+              {mapping && <label>激光束 <Switch size="small" checked={showScan} onChange={setShowScan} aria-label="显示激光束" /></label>}
               <Button size="small" onClick={() => setCameraReset((n) => n + 1)}>重置视角</Button>
             </div>
           }>
             <div className="viewport">
-              <Arena state={state} scan={sim.scan} showScan={showScan} cameraReset={cameraReset}
+              <Arena state={state} scan={sim.scan} showScan={mapping && showScan} cameraReset={cameraReset}
                 focusModel={focusModel} model={model} mechForm={mechForm} localFile={localFile} localYaw={localYaw} puppy={sim.puppy} />
               <div className="scene-select">
                 <Select aria-label="实验场景" size="small" value={state?.layout ?? 'warehouse'} disabled={!ready}
@@ -129,15 +151,19 @@ function App() {
               <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
               {state?.collision && <span className="collision">接触障碍物</span>}
             </div>
-            <dl className="telemetry">
+            <dl className={mapping ? 'telemetry telemetry-mapping' : 'telemetry'}>
               <div><dt>线速度</dt><dd>{state ? Math.hypot(state.velocity.x, state.velocity.y).toFixed(2) : '—'} <small>m/s</small></dd></div>
               <div><dt>航向</dt><dd>{state ? (state.truth.yaw * 180 / Math.PI).toFixed(1) : '—'} <small>°</small></dd></div>
-              <div><dt>里程计位置偏差</dt><dd>{state ? state.error.toFixed(2) : '—'} <small>m</small></dd></div>
+              {mapping && <div><dt>里程计位置偏差</dt><dd>{state ? state.error.toFixed(2) : '—'} <small>m</small></dd></div>}
             </dl>
           </Panel>
-          <Panel icon="drive" title="手动控制"><Drive enabled={ready} drive={sim.drive} stop={sim.stop} /></Panel>
+          {(mapping || workspace === 'robot') && <Panel icon="drive" title="手动控制"><Drive enabled={ready} drive={sim.drive} stop={sim.stop} /></Panel>}
+          {!sim.replay && workspace === 'robot' && <Panel icon="lab" title="PuppyPi 设备与课程">
+            <PuppyDevices ready={ready} puppy={sim.puppy} camera={sim.camera} setCamera={sim.setCameraStream}
+              openTraining={() => sim.configure({ layout: 'training' })} send={sim.send} stop={sim.stop} />
+          </Panel>}
         </div>
-        <div className="stack">
+        {mapping && <div className="stack">
           <Panel icon="map" title="占据栅格" action={
             <div className="view-actions">
               {ready && sim.slam && sim.puppy?.mapping !== 'external' && <Button size="small"
@@ -180,11 +206,8 @@ function App() {
               })}
             </div>
           </Panel>
-        </div>
+        </div>}
       </div>
-      {!sim.replay && <RosLab ready={ready} puppy={sim.puppy} camera={sim.camera} setCamera={sim.setCameraStream}
-        openTraining={() => sim.configure({ layout: 'training' })} send={sim.send} stop={sim.stop} />}
-      <footer className="topic-strip"><span>ROS 接口</span><code>/cmd_vel</code><code>/scan</code><code>/odom</code><code>/imu/data</code><code>/tf</code></footer>
     </main>
   </>
 }

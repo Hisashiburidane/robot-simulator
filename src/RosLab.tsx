@@ -31,77 +31,115 @@ type Packet = {
   action?: string
   id?: string
   result?: boolean
+  level?: string
   values?: Record<string, unknown>
   msg?: unknown
 }
-type Graph = { topics: string[]; services: string[]; actions: string[] }
+type Graph = {
+  topics: string[]
+  types: Record<string, string>
+  services: string[]
+  actions: string[]
+  nodes: string[]
+}
+const emptyGraph: Graph = { topics: [], types: {}, services: [], actions: [], nodes: [] }
+const discoveries = ['topics', 'services', 'action_servers', 'nodes']
+const methodLabels = {
+  subscribe: '订阅', publish: '发布', call_service: '调用服务', send_action_goal: '发送目标',
+}
 
-function RosConsole() {
+export function RosConsole() {
   const connection = useRef<WebSocket | null>(null)
   const sequence = useRef(0)
   const subscribed = useRef<{ topic: string; id: string } | null>(null)
-  const lastGoal = useRef<{ action: string; id: string } | null>(null)
+  const [lastGoal, setLastGoal] = useState<{ action: string; id: string } | null>(null)
   const [ready, setReady] = useState(false)
   const [method, setMethod] = useState<'subscribe' | 'publish' | 'call_service' | 'send_action_goal'>('subscribe')
-  const [target, setTarget] = useState('/scan')
+  const [target, setTarget] = useState('/sim/state')
   const [body, setBody] = useState('{}')
   const [output, setOutput] = useState('等待虚拟 ROS 连接')
-  const [graph, setGraph] = useState<Graph>({ topics: [], services: [], actions: [] })
+  const [graph, setGraph] = useState<Graph>(emptyGraph)
 
   function send(packet: Packet & Record<string, unknown>) {
-    connection.current?.send(JSON.stringify(packet))
+    if (connection.current?.readyState === WebSocket.OPEN) {
+      connection.current.send(JSON.stringify(packet))
+    }
+  }
+
+  function refreshGraph() {
+    for (const service of discoveries) {
+      send({ op: 'call_service', service: '/rosapi/' + service, id: 'graph-' + service })
+    }
   }
 
   useEffect(() => {
-    const socket = new WebSocket(bridgeUrl)
-    connection.current = socket
     let active = true
-    socket.onopen = () => {
-      if (!active) return
-      setReady(true)
-      setOutput('选择话题、服务或动作')
-      for (const service of ['topics', 'services', 'action_servers']) {
-        socket.send(JSON.stringify({ op: 'call_service', service: '/rosapi/' + service, id: 'graph-' + service }))
+    let retry: number | undefined
+    function connect() {
+      const socket = new WebSocket(bridgeUrl)
+      connection.current = socket
+      socket.onopen = () => {
+        if (!active) return
+        setReady(true)
+        setOutput('选择接口，执行后在这里查看返回消息。')
+        refreshGraph()
+      }
+      socket.onmessage = ({ data }) => {
+        if (!active) return
+        const packet = JSON.parse(data) as Packet
+        const values = packet.values
+        if (packet.id?.startsWith('graph-') && values && packet.result !== false) {
+          const topics = values.topics
+          const types = values.types
+          setGraph((before) => ({
+            topics: Array.isArray(topics) ? topics : before.topics,
+            types: Array.isArray(topics) && Array.isArray(types)
+              ? Object.fromEntries(topics.map((name, i) => [name, types[i]])) : before.types,
+            services: Array.isArray(values.services) ? values.services : before.services,
+            actions: Array.isArray(values.action_servers) ? values.action_servers : before.actions,
+            nodes: Array.isArray(values.nodes) ? values.nodes : before.nodes,
+          }))
+          return
+        }
+        if (packet.op === 'publish' && packet.topic !== subscribed.current?.topic) return
+        if (packet.op === 'action_result' || (packet.op === 'status' && packet.level === 'error')) {
+          setLastGoal((current) => current?.id === packet.id ? null : current)
+        }
+        setOutput(JSON.stringify(packet, (_, value) =>
+          typeof value === 'string' && value.length > 360 ? value.slice(0, 360) + '…' :
+            Array.isArray(value) && value.length > 28 ? [...value.slice(0, 28), `… ${value.length} 项`] : value, 2))
+      }
+      socket.onclose = () => {
+        if (!active) return
+        setReady(false)
+        setGraph(emptyGraph)
+        setLastGoal(null)
+        subscribed.current = null
+        setOutput('ROS 连接已断开，正在重连。')
+        retry = window.setTimeout(connect, 1200)
       }
     }
-    socket.onmessage = ({ data }) => {
-      if (!active) return
-      const packet = JSON.parse(data) as Packet
-      const values = packet.values
-      if (packet.id?.startsWith('graph-') && values) {
-        setGraph((before) => ({
-          topics: Array.isArray(values.topics) ? values.topics : before.topics,
-          services: Array.isArray(values.services) ? values.services : before.services,
-          actions: Array.isArray(values.action_servers) ? values.action_servers : before.actions,
-        }))
-        return
-      }
-      if (packet.op === 'publish' && packet.topic !== subscribed.current?.topic) return
-      if (packet.op === 'action_result' && packet.id === lastGoal.current?.id) lastGoal.current = null
-      setOutput(JSON.stringify(packet, (_, value) =>
-        typeof value === 'string' && value.length > 360 ? value.slice(0, 360) + '…' :
-          Array.isArray(value) && value.length > 28 ? [...value.slice(0, 28), `… ${value.length} 项`] : value, 2))
-    }
-    socket.onclose = () => {
-      if (!active) return
-      setReady(false)
-      setOutput('虚拟 ROS 连接已断开')
-    }
+    connect()
     return () => {
       active = false
+      window.clearTimeout(retry)
+      connection.current?.close()
       connection.current = null
-      socket.close()
     }
   }, [])
 
-  function invoke() {
-    if (connection.current?.readyState !== WebSocket.OPEN) return
+  function unsubscribe() {
     if (subscribed.current) {
       send({ op: 'unsubscribe', ...subscribed.current })
       subscribed.current = null
     }
+  }
+
+  function invoke() {
+    if (connection.current?.readyState !== WebSocket.OPEN) return
     const id = 'lab-' + ++sequence.current
     if (method === 'subscribe') {
+      unsubscribe()
       subscribed.current = { topic: target, id }
       send({ op: method, topic: target, id, throttle_rate: 250 })
       setOutput(`等待 ${target} 消息`)
@@ -115,6 +153,7 @@ function RosConsole() {
       setOutput(error instanceof Error ? error.message : 'JSON 无效')
       return
     }
+    unsubscribe()
     if (method === 'publish') {
       send({ op: method, topic: target, msg: data, id })
       setOutput(`已发送到 ${target}`)
@@ -122,7 +161,7 @@ function RosConsole() {
       setOutput(`等待 ${target} 返回`)
       send({ op: method, service: target, args: data, id })
     } else {
-      lastGoal.current = { action: target, id }
+      setLastGoal({ action: target, id })
       send({ op: method, action: target, args: data, id, feedback: true })
       setOutput(`已发送 ${target} 的目标`)
     }
@@ -131,38 +170,60 @@ function RosConsole() {
   function changeMethod(next: typeof method) {
     setMethod(next)
     if (next === 'call_service') {
-      setTarget('/rosapi/topics')
+      setTarget('/sim/scenario')
       setBody('{}')
     } else if (next === 'send_action_goal') {
-      setTarget('/navigate_to_pose')
-      setBody(JSON.stringify({ pose: { header: { frame_id: 'map' }, pose: { position: { x: 2.9, y: -2 }, orientation: { w: 1 } } } }, null, 2))
+      setTarget('/sim/run_action')
+      setBody('{"name":"sit"}')
     } else if (next === 'publish') {
-      setTarget('/sim/voice')
-      setBody('{"data":"坐下"}')
+      setTarget('/cmd_vel')
+      setBody(JSON.stringify({ linear: { x: 0.25 }, angular: { z: 0 } }, null, 2))
     } else {
-      setTarget('/scan')
+      setTarget('/sim/state')
     }
   }
 
   const endpoints = method === 'call_service' ? graph.services : method === 'send_action_goal' ? graph.actions : graph.topics
-  return <div className="ros-console">
-    <div className="ros-form">
-      <Segmented value={method} onChange={changeMethod} options={[
-        { value: 'subscribe', label: '订阅' }, { value: 'publish', label: '发布' },
-        { value: 'call_service', label: '服务' }, { value: 'send_action_goal', label: '动作' },
-      ]} />
-      <Select aria-label="ROS 接口名" showSearch value={target} onChange={setTarget}
-        options={endpoints.map((value) => ({ value, label: value }))} />
-      {method !== 'subscribe' && <Input.TextArea aria-label="消息 JSON" value={body} onChange={(event) => setBody(event.target.value)} rows={6} />}
-      <div className="ros-inline">
-        <Button type="primary" disabled={!ready} onClick={invoke}>{method === 'subscribe' ? '订阅' : '发送'}</Button>
-        <Button disabled={!ready || !lastGoal.current} onClick={() => {
-          if (lastGoal.current) send({ op: 'cancel_action_goal', ...lastGoal.current })
-        }}>取消目标</Button>
+  return <>
+    <div className="ros-graph">
+      <Button size="small" onClick={() => changeMethod('subscribe')}>话题 {ready ? graph.topics.length : '—'}</Button>
+      <Button size="small" onClick={() => changeMethod('call_service')}>服务 {ready ? graph.services.length : '—'}</Button>
+      <Button size="small" onClick={() => changeMethod('send_action_goal')}>动作 {ready ? graph.actions.length : '—'}</Button>
+      <details className="ros-nodes">
+        <summary>节点 {ready ? graph.nodes.length : '—'}</summary>
+        {graph.nodes.length ? <ul>{graph.nodes.map((node) => <li key={node}><code>{node}</code></li>)}</ul> : <p>暂无节点</p>}
+      </details>
+      <Button size="small" className="ros-refresh" disabled={!ready} onClick={refreshGraph}>刷新接口</Button>
+    </div>
+    <div className="ros-console">
+      <div className="ros-form">
+        <Segmented aria-label="ROS 操作" value={method} onChange={changeMethod} options={[
+          { value: 'subscribe', label: '订阅' }, { value: 'publish', label: '发布' },
+          { value: 'call_service', label: '服务' }, { value: 'send_action_goal', label: '动作' },
+        ]} />
+        <Select aria-label="ROS 接口名" showSearch optionFilterProp="label" value={target} onChange={setTarget}
+          options={[...endpoints].sort().map((value) => ({
+            value, label: graph.types[value] && (method === 'subscribe' || method === 'publish')
+              ? `${value} · ${graph.types[value]}` : value,
+          }))} />
+        {method !== 'subscribe' && <Input.TextArea aria-label="消息 JSON" value={body} onChange={(event) => setBody(event.target.value)} rows={6} />}
+        <div className="ros-inline">
+          <Button type="primary" disabled={!ready} onClick={invoke}>{methodLabels[method]}</Button>
+          {method === 'subscribe' && <Button disabled={!ready || !subscribed.current} onClick={() => {
+            unsubscribe()
+            setOutput('已取消订阅。')
+          }}>取消订阅</Button>}
+          {(method === 'send_action_goal' || lastGoal) && <Button disabled={!ready || !lastGoal} onClick={() => {
+            if (lastGoal) send({ op: 'cancel_action_goal', ...lastGoal })
+          }}>取消目标</Button>}
+        </div>
+      </div>
+      <div className="ros-form">
+        <span className="ros-output-label">消息输出</span>
+        <pre className="ros-output" aria-label="ROS 消息输出">{output}</pre>
       </div>
     </div>
-    <pre className="ros-output" aria-label="ROS 消息输出">{output}</pre>
-  </div>
+  </>
 }
 
 type Props = {
@@ -175,19 +236,14 @@ type Props = {
   stop: () => void
 }
 
-export function RosLab({ ready, puppy, camera, setCamera, openTraining, send, stop }: Props) {
-  const [tab, setTab] = useState<'device' | 'ros'>('device')
+export function PuppyDevices({ ready, puppy, camera, setCamera, openTraining, send, stop }: Props) {
   const [color, setColor] = useState('red')
   const [voice, setVoice] = useState('')
   const [cameraOn, setCameraOn] = useState(false)
   const call = (service: string, args: object) => send({ op: 'call_service', service, args })
   const publish = (topic: string, msg: object) => send({ op: 'publish', topic, msg })
-  return <section className="panel ros-lab">
-    <div className="panel-heading"><h2>虚拟 PuppyPi</h2>
-      <Segmented size="small" value={tab} onChange={setTab}
-        options={[{ label: '设备与课程', value: 'device' }, { label: 'ROS 消息台', value: 'ros' }]} />
-    </div>
-    {tab === 'ros' ? <RosConsole /> : <div className="ros-device">
+  useEffect(() => () => setCamera(false), [setCamera])
+  return <div className="ros-device">
       <div className="ros-form">
         <div className="ros-inline">
           <Button onClick={openTraining} disabled={!ready}>打开训练场</Button>
@@ -255,6 +311,5 @@ export function RosLab({ ready, puppy, camera, setCamera, openTraining, send, st
         {puppy?.display && <output className="ros-message">{puppy.display}</output>}
         {puppy?.speech && <output className="ros-message">{puppy.speech}</output>}
       </div>
-    </div>}
-  </section>
+    </div>
 }

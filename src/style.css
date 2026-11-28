@@ -32,6 +32,8 @@ svg { width: 20px; height: 20px; flex-shrink: 0; }
 .connection.online i { background: #72dca8; box-shadow: 0 0 8px #72dca855; }
 .copy-address { font-family: var(--mono); }
 .workspace { padding: 30px 0 14px; }
+.workspace-nav { margin-bottom: 20px; }
+.ros-workspace { margin-bottom: 16px; }
 .intro { justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.045em; }
 .intro p { color: var(--text-muted); font-size: 14px; margin-top: 8px; }
@@ -45,6 +47,8 @@ h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.04
 .view-actions, .view-actions label, .presets { gap: 8px; }
 .view-actions { color: var(--text-muted); font-size: 12px; }
 .view-actions label { margin-right: 4px; }
+.runtime-controls { flex-wrap: wrap; }
+.runtime-controls .ant-select { min-width: 66px; }
 .viewport { position: relative; min-height: 280px; height: clamp(315px, 42vw, 504px); background: #171b20; }
 .arena-render { position: absolute; inset: 0; }
 .arena-render canvas { display: block; }
@@ -58,7 +62,8 @@ a.model-status:hover { color: var(--accent); }
 .viewport-hint, .collision { position: absolute; bottom: 12px; color: #c4cbd0; background: #11151bcf; border: 1px solid #333c45; padding: 5px 8px; border-radius: 5px; font-size: 12px; pointer-events: none; }
 .viewport-hint { left: 13px; }
 .collision { right: 13px; color: #ffc098; }
-.telemetry { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); }
+.telemetry { display: grid; grid-template-columns: repeat(2, 1fr); border-top: 1px solid var(--border); }
+.telemetry-mapping { grid-template-columns: repeat(3, 1fr); }
 .telemetry > div { padding: 11px 14px 12px; }
 .telemetry > div + div { border-left: 1px solid var(--border); }
 .telemetry dt { color: var(--text-muted); font-size: 12px; margin-bottom: 3px; }
@@ -85,8 +90,6 @@ a.model-status:hover { color: var(--accent); }
 .slider-label output { color: var(--accent); }
 .settings { padding: 13px 16px 7px; display: grid; gap: 9px; }
 .settings .ant-slider, .drive-options .ant-slider { margin-top: 8px; }
-.topic-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; color: var(--text-muted); font-size: 12px; }
-.topic-strip code { padding: 3px 7px; border: 1px solid var(--border); border-radius: 4px; color: #adb7c2; }
 
 @media (max-width: 960px) {
   .frame { width: calc(100% - 36px); }
@@ -97,7 +100,9 @@ a.model-status:hover { color: var(--accent); }
 @media (max-width: 730px) {
   .workspace-grid { grid-template-columns: 1fr; }
   .workspace { padding-top: 22px; }
-  .copy-address { display: none; }
+  .header-inner { height: auto; min-height: 62px; flex-wrap: wrap; gap: 10px; padding-block: 10px; }
+  .header-status { flex-wrap: wrap; gap: 8px; }
+  .intro { align-items: flex-start; flex-direction: column; }
   .drive-body { gap: 12px; }
   .keypad button { flex-direction: row; }
 }
@@ -107,8 +112,14 @@ a.model-status:hover { color: var(--accent); }
   .viewport { height: 280px; }
 }
 
-.ros-lab { margin-top: 16px; }
+.ros-graph { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.ros-refresh { margin-left: auto; }
+.ros-nodes { position: relative; font-size: 13px; color: var(--text-muted); }
+.ros-nodes summary { padding: 4px 6px; cursor: pointer; }
+.ros-nodes ul, .ros-nodes p { position: absolute; z-index: 2; top: 100%; left: 0; width: max-content; max-width: min(240px, 45vw); max-height: 220px; overflow: auto; margin: 4px 0 0; list-style: none; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; }
+.ros-nodes li + li { margin-top: 5px; }
 .ros-device, .ros-console { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; padding: 16px; }
+.ros-console { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
 .ros-form { min-width: 0; display: grid; align-content: start; gap: 12px; }
 .ros-fields { display: grid; grid-template-columns: repeat(3, minmax(80px, 1fr)); align-items: start; gap: 10px; }
 .ros-fields label, label.ros-fields { display: grid; gap: 5px; color: var(--text-muted); font-size: 13px; }
@@ -116,6 +127,7 @@ a.model-status:hover { color: var(--accent); }
 .ros-inline .ant-input { flex: 1; min-width: 100px; }
 .ros-output, .ros-camera { margin: 0; padding: 12px; min-height: 170px; overflow: auto; background: #11151a; border: 1px solid var(--border); border-radius: 5px; }
 .ros-output { max-height: 380px; color: #9dd7cd; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.ros-output-label { color: var(--text-muted); font-size: 13px; line-height: 30px; }
 .ros-camera { display: grid; place-items: center; padding: 0; aspect-ratio: 208 / 132; color: var(--text-muted); font: 13px var(--mono); }
 .ros-camera img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ros-camera-title { justify-content: space-between; font-size: 13px; }
