@@ -93,8 +93,9 @@ uv run python examples/puppypi_ros.py navigate 2.9 -2.0
 ```sh
 source /opt/ros/humble/setup.bash
 uv venv --python /usr/bin/python3 --system-site-packages .venv-ros
-uv pip install --python .venv-ros/bin/python -r pyproject.toml
-.venv-ros/bin/python examples/ros2_adapter.py
+UV_PROJECT_ENVIRONMENT=.venv-ros uv sync --frozen --python /usr/bin/python3 --no-install-project
+source .venv-ros/bin/activate
+ros2 launch examples/puppypi_sim.launch.py namespace:=puppypi url:=ws://127.0.0.1:9090
 ```
 
 另开终端，加载相同的 ROS 2 环境后，检查话题并启动已安装的 SLAM Toolbox。
@@ -113,6 +114,8 @@ ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
 ## ROS 仿真器工程路线图
 
 在[工程路线图](docs/roadmap.md)查看 L0–L5 的工作清单、验收条件和代码入口。每项待办在代码里有同编号的 TODO。
+
+容器测试会依 `validation/container.json` 执行前端构建、Python/rosbridge 契约套件和路线图校验，并把命令、代码版本、种子、stdout/stderr 与汇总写入 `runs/validation/`。
 
 ## 固定步进实验
 
@@ -133,7 +136,7 @@ sh examples/record_rosbag2.sh runs/native-baseline
 
 ## 可选 PyBullet 四足模型
 
-默认模拟器继续使用轻量、可重复的平面底盘模型。PyBullet 是独立的可选刚体物理后端，包含四足 URDF、关节位置控制、接触状态、地面射线和坡道/台阶场景：
+默认模拟器继续使用轻量、可重复的平面底盘模型。PyBullet 是独立的可选刚体物理后端，包含四足 URDF、`FourLegRuntime` 速度到步态/关节反馈闭环、接触状态、地面射线和坡道/台阶场景：
 
 ```sh
 docker compose --profile physics run --build --rm physics-test

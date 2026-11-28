@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "pybullet-model-and-sensors",
+      "backend": "pybullet-direct",
+      "command": ["uv", "run", "--frozen", "--extra", "physics", "python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_robot_model.py", "-v"],
+      "timeout": 900
+    }
+  ]
+}

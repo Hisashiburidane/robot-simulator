@@ -93,7 +93,8 @@ class FleetRuntime:
         return True
 
     def sample(self) -> Mapping[str, Mapping[str, dict]]:
-        return {namespace: dict(bridge.latest) for namespace, (_, bridge) in self.robots.items()}
+        return {namespace: {topic: json.loads(packet) for topic, packet in bridge.latest.items()}
+                for namespace, (_, bridge) in self.robots.items()}
 
     @staticmethod
     def _qualify(namespace: str, name: str) -> str:

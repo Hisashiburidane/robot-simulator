@@ -5,6 +5,7 @@ from base64 import b64decode
 from contextlib import suppress
 import json
 from math import inf, nan
+import os
 
 import rclpy
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
@@ -25,10 +26,11 @@ from websockets.sync.client import connect
 
 
 class SimulatorAdapter(Node):
-    def __init__(self, socket, cmd_topic, camera):
-        super().__init__("puppypi_sim_adapter")
+    def __init__(self, socket, cmd_topic, camera, namespace=""):
+        super().__init__("puppypi_sim_adapter", namespace=namespace)
         self.socket = socket
         self.cmd_topic = cmd_topic
+        self.namespace = self.get_namespace().strip("/")
         self.map_frame = None
         # TODO(L3-02): Verify simulated time, sensor QoS and late subscriber behavior on native ROS 2.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -51,18 +53,43 @@ class SimulatorAdapter(Node):
             })
         self.outputs = {}
         for topic, (kind, qos) in outputs.items():
-            self.outputs[topic] = (kind, self.create_publisher(kind, topic, qos))
+            self.outputs[topic] = (kind, self.create_publisher(kind, self.topic_name(topic), qos))
             socket.send(json.dumps({"op": "subscribe", "topic": topic}))
 
-        self.create_subscription(Twist, cmd_topic, self.command, 10)
-        self.create_subscription(OccupancyGrid, "/map", self.map, latched)
+        self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
+        self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.create_timer(0.01, self.read)
         self.create_timer(0.2, self.localization)
 
     def publish_remote(self, topic, msg):
-        self.socket.send(json.dumps({"op": "publish", "topic": topic, "msg": message_to_ordereddict(msg)}))
+        data = message_to_ordereddict(msg)
+        self.namespace_frames(data, remove=True)
+        self.socket.send(json.dumps({"op": "publish", "topic": topic, "msg": data}))
+
+    def topic_name(self, topic):
+        if self.namespace and topic != "/clock":
+            return f"/{self.namespace}/{topic.lstrip('/')}"
+        return topic
+
+    def frame_name(self, frame):
+        return f"{self.namespace}/{frame}" if self.namespace else frame
+
+    def namespace_frames(self, value, *, remove=False):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in ("frame_id", "child_frame_id") and isinstance(item, str) and item:
+                    prefix = f"{self.namespace}/"
+                    if remove and item.startswith(prefix):
+                        value[key] = item[len(prefix):]
+                    elif not remove and self.namespace and not item.startswith(prefix):
+                        value[key] = prefix + item
+                else:
+                    self.namespace_frames(item, remove=remove)
+        elif isinstance(value, list):
+            for item in value:
+                self.namespace_frames(item, remove=remove)
 
     def command(self, msg):
         self.publish_remote(self.cmd_topic, msg)
@@ -75,7 +102,7 @@ class SimulatorAdapter(Node):
         if not self.map_frame:
             return
         try:
-            transform = self.tf_buffer.lookup_transform(self.map_frame, "base_link", Time())
+            transform = self.tf_buffer.lookup_transform(self.map_frame, self.frame_name("base_link"), Time())
         except TransformException:
             return
         msg = PoseStamped()
@@ -98,6 +125,7 @@ class SimulatorAdapter(Node):
                 continue
             kind, publisher = self.outputs[packet["topic"]]
             data = packet["msg"]
+            self.namespace_frames(data)
             if kind is LaserScan:
                 maximum = data["range_max"]
                 data["ranges"] = [
@@ -119,17 +147,19 @@ class SimulatorAdapter(Node):
             publisher.publish(msg)
 
 
-# TODO(L3-01): Pin the reference ROS distribution and firmware, then expose launch and namespace settings.
+# TODO(L3-01): Confirm package/topic compatibility against the connected PuppyPi firmware.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="ws://127.0.0.1:9090")
+    parser.add_argument("--namespace", default="")
     parser.add_argument("--cmd-topic", default="/cmd_vel", choices=["/cmd_vel", "/cmd_vel_nav"])
-    parser.add_argument("--camera", action="store_true", help="Relay image and camera calibration topics")
+    parser.add_argument("--camera", action="store_true", default=os.environ.get("PUPPYPI_CAMERA", "").lower() in ("true", "1"),
+                        help="Relay image and camera calibration topics")
     args, ros_args = parser.parse_known_args()
     rclpy.init(args=ros_args)
     try:
         with connect(args.url, open_timeout=3, max_size=4 * 1024 * 1024) as socket:
-            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera)
+            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace)
             try:
                 rclpy.spin(adapter)
             finally:

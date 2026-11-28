@@ -30,6 +30,7 @@ class MappingTests(unittest.TestCase):
 
         grid = export_grid(simulator)
         grid["info"]["width"] += 1
+        grid["data"].append(-1)
         with self.assertRaisesRegex(ValueError, "dimensions"):
             import_grid(simulator, grid)
 

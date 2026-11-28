@@ -38,6 +38,8 @@ services:
     command: ["sh", "scripts/test-container.sh"]
     environment:
       PUPPYPI_BRIDGE_URL: ws://simulator:9090
+    volumes:
+      - ./runs:/workspace/runs
     depends_on:
       simulator:
         condition: service_healthy
@@ -49,3 +51,5 @@ services:
       dockerfile: Dockerfile
       target: physics
     command: ["sh", "scripts/test-physics-container.sh"]
+    volumes:
+      - ./runs:/workspace/runs

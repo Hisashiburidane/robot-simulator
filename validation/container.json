@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "web-build",
+      "backend": "vite-react",
+      "command": ["pnpm", "build"],
+      "timeout": 600
+    },
+    {
+      "name": "python-and-wire-contracts",
+      "backend": "python-virtual-ros",
+      "seed": 51,
+      "command": ["uv", "run", "--frozen", "python", "-m", "unittest", "discover", "-s", "tests", "-v"],
+      "timeout": 600
+    },
+    {
+      "name": "roadmap-contract",
+      "backend": "project-docs",
+      "command": ["uv", "run", "--frozen", "python", "scripts/check_roadmap.py"],
+      "timeout": 60
+    }
+  ]
+}

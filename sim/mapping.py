@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 import json
-from math import cos, floor, sin
+from math import atan2, cos, floor, isfinite, sin
 from pathlib import Path
 from typing import Literal
 
@@ -27,6 +27,14 @@ def validate_grid(grid: dict) -> dict:
         type(value) is not int or not -1 <= value <= 100 for value in data
     ):
         raise ValueError("occupancy grid data must contain width*height integer values in [-1, 100]")
+    if not isinstance(grid["header"].get("frame_id", ""), str):
+        raise ValueError("occupancy grid frame_id must be a string")
+    origin = info.get("origin")
+    if not isinstance(origin, dict) or not isinstance(origin.get("position"), dict) or not isinstance(origin.get("orientation"), dict):
+        raise ValueError("occupancy grid origin requires position and orientation objects")
+    coordinates = [*origin["position"].values(), *origin["orientation"].values()]
+    if any(type(value) not in (int, float) or not isfinite(value) for value in coordinates):
+        raise ValueError("occupancy grid origin coordinates must be finite numbers")
     return grid
 
 
@@ -36,7 +44,7 @@ def import_grid(simulator, grid: dict) -> None:
     expected_origin = (GRID_X, GRID_Y)
     origin = info.get("origin", {}).get("position", {})
     orientation = info.get("origin", {}).get("orientation", {})
-    yaw = 2 * __import__("math").atan2(orientation.get("z", 0), orientation.get("w", 1))
+    yaw = 2 * atan2(orientation.get("z", 0), orientation.get("w", 1))
     if (info["width"], info["height"]) != (GRID_WIDTH, GRID_HEIGHT) or abs(info["resolution"] - GRID_RESOLUTION) > 1e-9:
         raise ValueError("imported grid dimensions and resolution must match the simulator grid")
     if abs(origin.get("x", 0) - expected_origin[0]) > 1e-6 or abs(origin.get("y", 0) - expected_origin[1]) > 1e-6 or abs(yaw) > 1e-6:

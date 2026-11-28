@@ -230,7 +230,11 @@ class FaultInjector:
             if topic == "/scan" and fault.kind in ("noise", "range", "resolution", "occlusion"):
                 continue  # Applied before internal mapping consumes the scan.
             if topic == "/scan" and fault.kind in ("dropout", "disconnect"):
-                if self.scan_delivery.get(tick, True) is False:
+                if tick in self.scan_delivery:
+                    if self.scan_delivery[tick] is False:
+                        return None
+                    continue
+                if fault.kind == "disconnect" or self.random.random() < settings.get("probability", 0):
                     return None
                 continue
             if fault.kind == "disconnect":

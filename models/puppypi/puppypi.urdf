@@ -32,4 +32,8 @@
   <joint name="rr_hip" type="revolute"><parent link="base_link"/><child link="rr_upper"/><origin xyz="-0.12 -0.08 -0.035"/><axis xyz="0 1 0"/><limit lower="-0.9" upper="0.9" effort="4" velocity="8"/></joint>
   <joint name="rr_knee" type="revolute"><parent link="rr_upper"/><child link="rr_lower"/><origin xyz="0 0 -0.10"/><axis xyz="0 1 0"/><limit lower="-1.8" upper="0.4" effort="4" velocity="8"/></joint>
   <joint name="rr_foot_fixed" type="fixed"><parent link="rr_lower"/><child link="rr_foot"/><origin xyz="0 0 -0.12"/></joint>
+  <link name="laser"/><joint name="laser_fixed" type="fixed"><parent link="base_link"/><child link="laser"/><origin xyz="0 0 0.62"/></joint>
+  <link name="imu_link"/><joint name="imu_fixed" type="fixed"><parent link="base_link"/><child link="imu_link"/><origin xyz="0 0 0.48"/></joint>
+  <link name="ultrasonic_link"/><joint name="ultrasonic_fixed" type="fixed"><parent link="base_link"/><child link="ultrasonic_link"/><origin xyz="0.33 0 0.29"/></joint>
+  <link name="camera_optical_frame"/><joint name="camera_optical_fixed" type="fixed"><parent link="base_link"/><child link="camera_optical_frame"/><origin xyz="0.32 0 0.49" rpy="-1.5708 0 -1.5708"/></joint>
 </robot>

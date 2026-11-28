@@ -1,7 +1,8 @@
 """Optional PyBullet four-legged model and deterministic device adapters."""
 
+import base64
 from dataclasses import dataclass
-from math import cos, pi, sin
+from math import cos, isfinite, pi, sin, tan
 from pathlib import Path
 from typing import Mapping
 
@@ -24,9 +25,11 @@ class PyBulletBackend:
     def __init__(self, *, time_step: float = 0.02, gravity: float = -9.81, terrain: str = "flat"):
         try:
             import pybullet as bullet
+            import pybullet_data
         except ImportError as error:
             raise RuntimeError("PyBullet is optional; install with `uv sync --extra physics`") from error
         self.bullet = bullet
+        self.data_path = pybullet_data.getDataPath()
         self.client = bullet.connect(bullet.DIRECT)
         if self.client < 0:
             raise RuntimeError("could not create a PyBullet DIRECT client")
@@ -40,6 +43,7 @@ class PyBulletBackend:
     def reset(self, description: RobotDescription, initial_pose: Planar) -> None:
         b, client = self.bullet, self.client
         b.resetSimulation(physicsClientId=client)
+        b.setAdditionalSearchPath(self.data_path, physicsClientId=client)
         b.setGravity(0, 0, self.gravity, physicsClientId=client)
         b.setTimeStep(self.time_step, physicsClientId=client)
         b.setPhysicsEngineParameter(fixedTimeStep=self.time_step, numSolverIterations=80, physicsClientId=client)
@@ -145,7 +149,9 @@ class GaitJointController:
         for leg, offset in zip(LEGS, (0, pi, pi, 0)):
             phase = self.phase + offset
             swing = sin(phase)
-            hip = max(-0.9, min(0.9, -velocity.x * self.stride * swing - velocity.y * 0.18))
+            side = 1 if leg.endswith("l") else -1
+            hip = max(-0.9, min(0.9, -velocity.x * self.stride * swing
+                                - velocity.y * 0.18 + side * velocity.yaw * 0.12))
             knee = max(-1.8, min(0.4, -0.8 + self.lift * max(0, cos(phase))))
             targets[f"{leg}_hip"] = hip
             targets[f"{leg}_knee"] = knee
@@ -156,13 +162,52 @@ class GaitJointController:
         self.last_stamp_ns = stamp_ns
 
 
+class FourLegRuntime:
+    """Connect velocity commands, gait targets, joint feedback and physics steps."""
+
+    def __init__(self, backend: PyBulletBackend | None = None,
+                 controller: GaitJointController | None = None):
+        self.backend = backend or PyBulletBackend()
+        self.controller = controller or GaitJointController()
+        self.velocity = Planar()
+        self.stamp_ns = 0
+
+    def command(self, velocity: Planar) -> None:
+        if any(type(value) not in (int, float) or not isfinite(value)
+               for value in (velocity.x, velocity.y, velocity.yaw)):
+            raise ValueError("velocity must contain finite x, y and yaw rates")
+        self.velocity = velocity
+
+    def advance(self, step_seconds: float | None = None) -> Mapping[str, object]:
+        step_seconds = self.backend.time_step if step_seconds is None else step_seconds
+        if not 0 < step_seconds <= 0.2:
+            raise ValueError("physics step must be between 0 and 0.2 seconds")
+        targets = self.controller.targets(self.velocity, step_seconds)
+        self.backend.step(targets, step_seconds)
+        truth = self.backend.ground_truth()
+        feedback = {name: values[0] for name, values in truth["joints"].items()}
+        self.stamp_ns += round(step_seconds * 1_000_000_000)
+        self.controller.observe(feedback, self.stamp_ns)
+        return {"stamp_ns": self.stamp_ns, "joint_targets_rad": targets,
+                "joint_feedback_rad": feedback, "ground_truth": truth}
+
+    def close(self) -> None:
+        self.backend.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
 class PyBulletLidar:
     """2D horizontal ray scan in the world frame, useful for sensor pipeline tests."""
 
     # TODO(L4-03): Add calibrated camera/IMU/ultrasonic and arm/gripper contact adapters.
 
     def __init__(self, *, rays: int = 360, range_min: float = 0.12, range_max: float = 6.0,
-                 height: float = 0.36):
+                 height: float = 0.62):
         if rays < 8 or range_min <= 0 or range_max <= range_min:
             raise ValueError("invalid lidar geometry")
         self.rays, self.range_min, self.range_max, self.height = rays, range_min, range_max, height
@@ -171,12 +216,95 @@ class PyBulletLidar:
         truth = physics.ground_truth()["position"]
         x, y, z = truth
         start = (x, y, z + self.height)
-        angles = [2 * pi * index / self.rays for index in range(self.rays)]
+        yaw = physics.ground_truth()["rpy"][2]
+        angles = [yaw - pi + 2 * pi * index / self.rays for index in range(self.rays)]
         ends = [(x + self.range_max * cos(angle), y + self.range_max * sin(angle), z + self.height)
                 for angle in angles]
         hits = physics.raycast([start] * self.rays, ends)
         return tuple(max(self.range_min, min(self.range_max, hit["distance"] * self.range_max))
-                     if hit["hit"] else float("inf") for hit in hits)
+                     if hit["hit"] else self.range_max for hit in hits)
+
+
+class PyBulletDeviceSuite:
+    """Ray-based lidar/ultrasonic, rigid-body IMU, contacts and rendered RGB camera."""
+
+    def __init__(self, *, width=320, height=240, fov_degrees=60, seed=0):
+        if not 32 <= width <= 1280 or not 32 <= height <= 960 or not 10 <= fov_degrees <= 120:
+            raise ValueError("invalid camera resolution or field of view")
+        self.width, self.height, self.fov = width, height, fov_degrees
+        self.lidar = PyBulletLidar()
+        self.last_linear_velocity = (0.0, 0.0, 0.0)
+        self.seed = seed
+
+    def reset(self, seed: int) -> None:
+        self.seed = seed
+        self.last_linear_velocity = (0.0, 0.0, 0.0)
+
+    def sample(self, stamp_ns: int, physics: PyBulletBackend, *, camera=True) -> Mapping[str, dict]:
+        b = physics.bullet
+        truth = physics.ground_truth()
+        position, orientation = truth["position"], truth["orientation"]
+        roll, pitch, yaw = truth["rpy"]
+        header_doc = header(stamp_ns, "laser")
+        ranges = self.lidar.sample(physics)
+        scan = {
+            "header": header_doc, "angle_min": -pi, "angle_max": pi - 2 * pi / self.lidar.rays,
+            "angle_increment": 2 * pi / self.lidar.rays, "time_increment": 0.0,
+            "scan_time": physics.time_step, "range_min": self.lidar.range_min,
+            "range_max": self.lidar.range_max, "ranges": list(ranges), "intensities": [],
+        }
+        ultrasonic_x = position[0] + 0.33 * cos(yaw)
+        ultrasonic_y = position[1] + 0.33 * sin(yaw)
+        ultrasonic_origin = (ultrasonic_x, ultrasonic_y, position[2] + 0.29)
+        ultrasonic_end = (ultrasonic_x + 4.0 * cos(yaw), ultrasonic_y + 4.0 * sin(yaw), position[2] + 0.29)
+        ultra = physics.raycast([ultrasonic_origin], [ultrasonic_end])[0]
+        linear = truth["linear_velocity"]
+        acceleration = tuple((linear[index] - self.last_linear_velocity[index]) / physics.time_step
+                             for index in range(3))
+        self.last_linear_velocity = linear
+        specific_force_world = (acceleration[0], acceleration[1], acceleration[2] - physics.gravity)
+        orientation_inverse = (-orientation[0], -orientation[1], -orientation[2], orientation[3])
+        specific_force_body = b.rotateVector(orientation_inverse, specific_force_world)
+        imu = {
+            "header": header(stamp_ns, "imu_link"), "orientation": {"x": orientation[0], "y": orientation[1], "z": orientation[2], "w": orientation[3]},
+            "orientation_covariance": [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001],
+            "angular_velocity": {"x": truth["angular_velocity"][0], "y": truth["angular_velocity"][1], "z": truth["angular_velocity"][2]},
+            "angular_velocity_covariance": [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001],
+            "linear_acceleration": {"x": specific_force_body[0], "y": specific_force_body[1], "z": specific_force_body[2]},
+            "linear_acceleration_covariance": [0.01, 0, 0, 0, 0.01, 0, 0, 0, 0.01],
+        }
+        ultrasonic = {
+            "header": header(stamp_ns, "ultrasonic_link"), "radiation_type": 0,
+            "field_of_view": 0.38, "min_range": 0.02, "max_range": 4.0,
+            "range": max(0.02, min(4.0, ultra["distance"] * 4.0)) if ultra["hit"] else 4.0,
+        }
+        result = {"/scan": scan, "/imu/data": imu, "/ultrasonic": ultrasonic,
+                  "/touch": {"data": any(truth["foot_contacts"].values())}}
+        if camera:
+            eye = (position[0] + 0.32 * cos(yaw), position[1] + 0.32 * sin(yaw), position[2] + 0.49)
+            target = (eye[0] + cos(yaw), eye[1] + sin(yaw), eye[2] - 0.06 * sin(pitch))
+            view = b.computeViewMatrix(eye, target, (0, 0, 1))
+            projection = b.computeProjectionMatrixFOV(self.fov, self.width / self.height, 0.05, 8.0)
+            image = b.getCameraImage(self.width, self.height, view, projection,
+                                     renderer=b.ER_TINY_RENDERER, physicsClientId=physics.client)
+            rgba = bytes(image[2])
+            rgb = bytes(channel for index, channel in enumerate(rgba) if index % 4 != 3)
+            stamp = header(stamp_ns, "camera_optical_frame")
+            result["/image_raw"] = {
+                "header": stamp, "height": self.height, "width": self.width,
+                "encoding": "rgb8", "is_bigendian": 0, "step": self.width * 3,
+                "data": base64.b64encode(rgb).decode("ascii"),
+            }
+            focal = self.height / (2 * tan(self.fov * pi / 360))
+            cx, cy = (self.width - 1) / 2, (self.height - 1) / 2
+            result["/camera_info"] = {
+                "header": stamp, "height": self.height, "width": self.width,
+                "distortion_model": "plumb_bob", "d": [0.0] * 5,
+                "k": [focal, 0.0, cx, 0.0, focal, cy, 0.0, 0.0, 1.0],
+                "r": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                "p": [focal, 0.0, cx, 0.0, 0.0, focal, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+            }
+        return result
 
 
 # TODO(L4-04): Verify accessory/action compatibility against documented PuppyPi firmware versions.
