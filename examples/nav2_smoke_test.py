@@ -1,8 +1,8 @@
-"""Exercise map_server, AMCL, planning, arrival and cancellation in ROS 2 Humble."""
+"""Exercise native Nav2 navigation and recovery in ROS 2 Humble."""
 
 import argparse
 import json
-from math import cos, hypot, sin
+from math import ceil, cos, floor, hypot, sin
 from pathlib import Path
 from time import monotonic
 
@@ -17,6 +17,9 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from websockets.sync.client import connect
+
+from examples.nav2_prepare import call_service
 
 
 class Nav2SmokeTest(Node):
@@ -199,17 +202,93 @@ class Nav2SmokeTest(Node):
             "wait_behavior_succeeded": True,
         }
 
+    def lethal_cost_near(self, x, y):
+        grid = self.costmap
+        info = grid.info
+        origin = info.origin.position
+        col = floor((x - origin.x) / info.resolution)
+        row = floor((y - origin.y) / info.resolution)
+        cells = ceil(0.15 / info.resolution)
+        return any(grid.data[r * info.width + c] == 100
+                   for r in range(max(0, row - cells), min(info.height, row + cells + 1))
+                   for c in range(max(0, col - cells), min(info.width, col + cells + 1)))
+
+    def execute_recovery(self, initial, bridge_url):
+        initial_error = self.localize(initial)
+        self.wait_for_active(self.navigator_state, "Nav2 navigator lifecycle")
+        goal_x, center_y = 0.5, -1.3
+        barrier_x, barrier_size = -1.7, 1.4
+        barrier_front = barrier_x - barrier_size / 2
+        if self.lethal_cost_near(barrier_front, center_y):
+            raise RuntimeError("recovery corridor is already blocked")
+
+        start_x = self.odom_position().x
+        goal = self.navigate(goal_x, center_y)
+        result = goal.get_result_async()
+        self.wait_for(lambda: result.done() or (self.feedback is not None and self.odom_position().x - start_x >= 0.12),
+                      20, "forward motion before placing the barrier")
+        if result.done():
+            raise RuntimeError(f"navigation ended before barrier placement with status {result.result().status}")
+        baseline = self.feedback.number_of_recoveries
+
+        barrier = (("recovery-barrier-south", -1.95), ("recovery-barrier-north", -0.65))
+        seen_lethal_cost = False
+
+        def recovery_observed():
+            nonlocal seen_lethal_cost
+            seen_lethal_cost |= self.lethal_cost_near(barrier_front, center_y)
+            return (seen_lethal_cost and self.feedback is not None
+                    and self.feedback.number_of_recoveries > baseline)
+
+        with connect(bridge_url, open_timeout=3) as socket:
+            try:
+                for identity, y in barrier:
+                    call_service(socket, "/sim/fixtures", {
+                        "id": identity, "kind": "obstacle", "color": "red",
+                        "x": barrier_x, "y": y, "size": barrier_size,
+                    })
+                self.wait_for(lambda: result.done() or recovery_observed(), 45,
+                              "lethal obstacle cost and Nav2 recovery feedback")
+                if result.done():
+                    raise RuntimeError(f"navigation ended before recovery with status {result.result().status}")
+                recoveries_during_blockage = self.feedback.number_of_recoveries - baseline
+            finally:
+                for identity, _ in barrier:
+                    call_service(socket, "/sim/fixtures", {"id": identity, "remove": True})
+
+        self.wait_for(lambda: result.done() or not self.lethal_cost_near(barrier_front, center_y),
+                      20, "cleared barrier cells after removal")
+        reply = self.result_of(result, 60, "original navigation goal after removing the barrier")
+        if reply.status != GoalStatus.STATUS_SUCCEEDED or self.lethal_cost_near(barrier_front, center_y):
+            raise RuntimeError(f"navigation did not recover after barrier removal (status {reply.status})")
+        self.wait_for_stop()
+        error = self.distance(self.odom_position(), goal_x, center_y)
+        if error > 0.45:
+            raise RuntimeError(f"recovery navigation stopped {error:.3f} m from the goal")
+        return {
+            "passed": True,
+            "amcl_initial_error_m": initial_error,
+            "barrier_observed_in_costmap": seen_lethal_cost,
+            "recoveries_during_blockage": recoveries_during_blockage,
+            "original_goal_succeeded": True,
+            "arrival_error_m": error,
+        }
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--recovery-bridge-url", help="Run the corridor recovery case against this simulator")
     args = parser.parse_args()
     initial = json.loads(args.scenario.read_text(encoding="utf-8"))["initial_pose"]
     rclpy.init()
     node = Nav2SmokeTest()
     try:
-        result = node.execute(initial)
+        if args.recovery_bridge_url:
+            result = node.execute_recovery(initial, args.recovery_bridge_url)
+        else:
+            result = node.execute(initial)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

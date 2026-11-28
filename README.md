@@ -107,7 +107,14 @@ ros2 run tf2_ros tf2_echo puppypi/odom puppypi/laser --ros-args \
 ros2 launch examples/slam_toolbox_sim.launch.py
 ```
 
-在浏览器驾驶机器人后，切到「SLAM」看地图。也可以启动 `rviz2 --ros-args -p use_sim_time:=true -r /tf:=/puppypi/tf -r /tf_static:=/puppypi/tf_static`，将 Fixed Frame 设为 `puppypi/map`，添加 `/puppypi/map` 和 `/puppypi/scan`。算法节点使用全局仿真时钟 `/clock`，适配器使用系统时间持续读取 WebSocket。适配器按 Sensor Data QoS 发布扫描和 IMU，并以 Transient Local 发布静态 TF。启动适配器时可用 `camera:=true` 转发相机和标定。重置仿真时钟后，重新启动 SLAM Toolbox 可从空地图开始。
+在浏览器驾驶机器人后，切到「SLAM」看地图。也可以在同一个 ROS 图启动 RViz，预设会显示 `puppypi/map` 坐标下的地图、激光和 TF。
+
+```sh
+rviz2 -d examples/puppypi-slam.rviz --ros-args -p use_sim_time:=true \
+  -r /tf:=/puppypi/tf -r /tf_static:=/puppypi/tf_static
+```
+
+算法节点使用全局仿真时钟 `/clock`，适配器使用系统时间持续读取 WebSocket。适配器按 Sensor Data QoS 发布扫描和 IMU，并以 Transient Local 发布静态 TF。启动适配器时可用 `camera:=true` 转发相机和标定。重置仿真时钟后，重新启动 SLAM Toolbox 可从空地图开始。
 
 上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
@@ -162,7 +169,15 @@ docker compose --profile ros2 up --build --abort-on-container-exit --exit-code-f
 docker compose -p three-robot-nav2 --profile nav2 up --build --abort-on-container-exit --exit-code-from nav2-test nav2-test
 ```
 
-用例向 AMCL 发送初始位姿，检查定位结果和全局代价地图的膨胀，调用规划动作，然后验证一次到点和一次有反馈的中途取消。它还单独调用 `Wait` 恢复行为验证行为服务。地图、日志及报告分别在 `runs/nav2-warehouse/`、`runs/nav2-*.log` 和 `runs/nav2-validation/`。通过时生成 `runs/nav2-smoke.json`。障碍触发的自主恢复另行验收。
+用例向 AMCL 发送初始位姿，检查定位结果和全局代价地图的膨胀，调用规划动作，然后验证一次到点和一次有反馈的中途取消。它还单独调用 `Wait` 检查行为服务。地图和报告写入 `runs/nav2-warehouse/` 和 `runs/nav2-validation/`。通过时生成 `runs/nav2-smoke.json`。
+
+走廊恢复用例在机器人开始前进后加入路障。它检查雷达观测是否进入全局代价地图，以及原导航目标的 `number_of_recoveries` 是否增加。测试随后撤走障碍，等待原目标完成。地图和报告写入 `runs/nav2-corridor/` 和 `runs/nav2-recovery-validation/`。通过时生成 `runs/nav2-recovery-smoke.json`。
+
+```sh
+docker compose -p three-robot-nav2-recovery --profile nav2 up --build --abort-on-container-exit --exit-code-from nav2-recovery-test nav2-recovery-test
+```
+
+手动检查时，在运行 Nav2 的 ROS 环境中打开 `rviz2 -d examples/puppypi-nav2.rviz --ros-args -p use_sim_time:=true`。用 `2D Pose Estimate` 给 AMCL 初始位姿，再用 `2D Goal Pose` 发目标，观察全局路径和代价地图。这个预设使用无命名空间的 Nav2 话题。
 
 ## Python 与 Rust 实现约定
 

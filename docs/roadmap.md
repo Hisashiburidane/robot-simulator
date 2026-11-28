@@ -62,7 +62,7 @@ uv run python -m sim --steps 100
 - [ ] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
   Humble 容器用例已覆盖仿真时钟、扫描和 IMU、相机及晚加入订阅者的静态 TF。当前会话的 OrbStack socket 拒绝访问，尚无容器执行结果。
 - [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
-  SLAM 容器用例检查话题、TF、速度闭环，以及地图和定位返回 WebSocket。独立 Nav2 用例从与仿真一致的仓库场景导出地图，检查 AMCL 定位、代价地图膨胀、规划、到点、导航取消和 `Wait` 行为。两个用例都待容器实跑。RViz 检查、回环和障碍触发的自主恢复仍待验收。 [SLAM 用例](../validation/ros2.json) · [Nav2 用例](../validation/nav2.json)
+  SLAM 用例检查话题、TF、速度闭环以及地图和定位返回 WebSocket。Nav2 仓库用例检查 AMCL、代价地图膨胀、规划、到点、取消和 `Wait` 行为。走廊用例检查导航途中新增的障碍进入代价地图、Nav2 报告恢复，以及撤走障碍后原导航目标完成。三个用例均待容器实跑。已提供 SLAM 和 Nav2 的 RViz 预设，图形检查和 SLAM 回环仍待验收。 [SLAM 用例](../validation/ros2.json) · [Nav2 仓库用例](../validation/nav2.json) · [Nav2 恢复用例](../validation/nav2-recovery.json)
 - [x] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
   实现记录：`/sim/mapping_source` 选择扫描匹配、真值、SLAM Toolbox 或 AMCL；内置 TF 发布器在外部算法/真值模式关闭 `map→odom`，由选中来源注入；`/sim/map_io` 以 ROS `OccupancyGrid` JSON 结构导入导出并验证尺寸、分辨率与原点。原生 SLAM Toolbox/AMCL 的实际联调仍属 L3-03 验收。
 

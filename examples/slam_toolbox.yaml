@@ -1,4 +1,4 @@
-# TODO(L3-03): Run the native SLAM and Nav2 container cases, then verify loop closure and recovery.
+# TODO(L3-03): Run the native container cases and verify loop closure and RViz displays.
 slam_toolbox:
   ros__parameters:
     solver_plugin: solver_plugins::CeresSolver

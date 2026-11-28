@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "ros2-humble-nav2-recovery",
+      "backend": "ros2-humble-nav2",
+      "seed": 51,
+      "command": ["python", "examples/nav2_smoke_test.py", "validation/nav2-corridor.json", "--recovery-bridge-url", "ws://simulator:9090", "--output", "runs/nav2-recovery-smoke.json"],
+      "timeout": 360
+    }
+  ]
+}

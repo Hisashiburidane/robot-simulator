@@ -4,8 +4,25 @@ set -eo pipefail
 source /opt/ros/humble/setup.bash
 set -u
 
-scenario=validation/nav2-warehouse.json
-map_dir=/workspace/runs/nav2-warehouse
+case "${1:-warehouse}" in
+    warehouse)
+        case_name=nav2-warehouse
+        manifest=validation/nav2.json
+        run_name=nav2
+        ;;
+    recovery)
+        case_name=nav2-corridor
+        manifest=validation/nav2-recovery.json
+        run_name=nav2-recovery
+        ;;
+    *)
+        echo "Expected warehouse or recovery" >&2
+        exit 2
+        ;;
+esac
+
+scenario="validation/$case_name.json"
+map_dir="/workspace/runs/$case_name"
 bridge_url=ws://simulator:9090
 python examples/nav2_prepare.py "$scenario" --output "$map_dir" --bridge-url "$bridge_url"
 
@@ -25,17 +42,21 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-python examples/ros2_adapter.py --url "$bridge_url" >runs/nav2-adapter.log 2>&1 &
+adapter_log="runs/$run_name-adapter.log"
+bringup_log="runs/$run_name-bringup.log"
+validation_dir="runs/$run_name-validation"
+python examples/ros2_adapter.py --url "$bridge_url" >"$adapter_log" 2>&1 &
 adapter_pid=$!
-ros2 launch examples/nav2_sim.launch.py map:="$map_dir/map.yaml" >runs/nav2-bringup.log 2>&1 &
+ros2 launch examples/nav2_sim.launch.py map:="$map_dir/map.yaml" >"$bringup_log" 2>&1 &
 nav2_pid=$!
 
 if ! uv run --frozen python -m sim.validation \
-    --manifest validation/nav2.json --output runs/nav2-validation; then
-    tail -n 30 runs/nav2-adapter.log runs/nav2-bringup.log >&2
-    smoke_log=runs/nav2-validation/ros2-humble-nav2-warehouse.stderr.log
-    if [[ -s "$smoke_log" ]]; then
-        tail -n 30 "$smoke_log" >&2
-    fi
+    --manifest "$manifest" --output "$validation_dir"; then
+    tail -n 30 "$adapter_log" "$bringup_log" >&2
+    for smoke_log in "$validation_dir"/*.stderr.log; do
+        if [[ -s "$smoke_log" ]]; then
+            tail -n 30 "$smoke_log" >&2
+        fi
+    done
     exit 1
 fi

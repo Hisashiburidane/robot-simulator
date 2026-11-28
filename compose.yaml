@@ -74,7 +74,7 @@ services:
       simulator:
         condition: service_healthy
 
-  nav2-test:
+  nav2-test: &nav2_test
     profiles: [nav2]
     build:
       context: .
@@ -89,3 +89,7 @@ services:
     depends_on:
       simulator:
         condition: service_healthy
+
+  nav2-recovery-test:
+    <<: *nav2_test
+    command: ["bash", "scripts/nav2-integration-container.sh", "recovery"]
