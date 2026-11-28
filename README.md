@@ -6,7 +6,7 @@
 
 ## 容器启动
 
-需要 Docker Engine 和 Docker Compose。容器使用 Node 22、pnpm 12.23.0、系统 Python 和锁定的 uv 依赖：
+需要 Docker Engine 和 Docker Compose。独立 `simulator` 服务使用 Python 和 uv 锁定依赖。网页开发及前端构建另用 Node 22 和 pnpm 12.23.0：
 
 ```sh
 docker compose up --build dev

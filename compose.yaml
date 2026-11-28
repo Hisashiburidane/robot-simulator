@@ -22,8 +22,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: base
-    command: ["uv", "run", "--frozen", "python", "-m", "sim", "--host", "0.0.0.0"]
+      target: simulator
     expose:
       - "9090"
     healthcheck:

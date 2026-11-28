@@ -1,3 +1,20 @@
+FROM python:3.11-slim-bookworm AS simulator
+
+ENV UV_PROJECT_ENVIRONMENT=/workspace/.venv \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH="/workspace/.venv/bin:${PATH}"
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
+
+WORKDIR /workspace
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --python /usr/local/bin/python3
+
+COPY sim ./sim
+
+EXPOSE 9090
+CMD ["python", "-m", "sim", "--host", "0.0.0.0"]
+
 FROM node:22-bookworm-slim AS base
 
 ENV DEBIAN_FRONTEND=noninteractive \
