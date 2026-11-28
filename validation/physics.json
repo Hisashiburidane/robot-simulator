@@ -6,6 +6,12 @@
       "backend": "pybullet-direct",
       "command": ["uv", "run", "--frozen", "--extra", "physics", "python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_robot_model.py", "-v"],
       "timeout": 900
+    },
+    {
+      "name": "pybullet-fixed-step-metrics",
+      "backend": "pybullet-direct",
+      "command": ["python", "-m", "examples.physics_validation"],
+      "timeout": 60
     }
   ]
 }

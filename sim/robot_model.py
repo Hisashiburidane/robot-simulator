@@ -6,7 +6,7 @@ from math import cos, isfinite, pi, sin, tan
 from pathlib import Path
 from typing import Mapping
 
-from sim.engine import Planar
+from sim.engine import Planar, header
 
 MODEL_PATH = Path(__file__).resolve().parents[1] / "models/puppypi/puppypi.urdf"
 LEGS = ("fl", "fr", "rl", "rr")

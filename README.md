@@ -118,6 +118,12 @@ rviz2 -d examples/puppypi-slam.rviz --ros-args -p use_sim_time:=true \
 
 上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
+在 PuppyPi 上加载其 ROS 2 环境和厂商工作区后，可以用下列脚本记录系统、`puppy_control_msgs` 版本和当前 ROS 图，用于核对仿真接口。把脚本放到真机上的任意目录即可。它只读取包信息和发现话题、服务及动作。
+
+```sh
+bash puppypi_hardware_inventory.sh > puppypi-hardware-inventory.txt
+```
+
 ## ROS 仿真器工程路线图
 
 在[工程路线图](docs/roadmap.md)查看 L0–L5 的工作清单、验收条件和代码入口。每项待办在代码里有同编号的 TODO。
@@ -149,7 +155,9 @@ sh examples/record_rosbag2.sh runs/native-baseline
 docker compose --profile physics run --build --rm physics-test
 ```
 
-也可在本机通过 `uv sync --extra physics` 安装。PyBullet 当前发布包在 macOS/ARM 上需要从锁定的源码包编译；Docker 的 physics 目标预装 C/C++ 编译工具。当前 PuppyPi 连杆尺寸、质量、惯量和步态是可运行的近似模型，尚未用真机 CAD 与舵机记录校准；PyBullet 后端是实验/传感器开发入口，不代表真机动力学精度。
+报告写到 `runs/physics-validation/`。测试包含关节反馈、碰撞接触、雷达、IMU、超声波和 RGB 图像。`metrics.json` 记录射线测得的台阶与坡面高度，以及空闲、前进和转向时的实际速度、侧滑、姿态和关节跟踪误差。ARM64 容器实测中，前进指令为 0.20 m/s 时，模型平均仅前进约 0.018 m/s，且出现明显侧滑和翻倒。
+
+可在本机通过 `uv sync --extra physics` 安装。macOS/ARM 使用锁定的源码包，Docker 的 physics 目标预装 C/C++ 编译工具。连杆尺寸、惯量、接触参数和步态仍待真机校准。
 
 ## 原生 ROS 2 纯仿真联调
 
