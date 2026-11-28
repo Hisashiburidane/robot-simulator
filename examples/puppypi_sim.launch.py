@@ -1,7 +1,6 @@
 """ROS 2 Humble launch entry for the WebSocket-to-native adapter."""
 
 from pathlib import Path
-import sys
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess
@@ -20,7 +19,7 @@ def generate_launch_description():
         DeclareLaunchArgument("cmd_topic", default_value="/cmd_vel"),
         DeclareLaunchArgument("camera", default_value="false"),
         ExecuteProcess(
-            cmd=[sys.executable, str(adapter), "--url", url, "--namespace", namespace,
+            cmd=["python3", str(adapter), "--url", url, "--namespace", namespace,
                  "--cmd-topic", cmd_topic],
             additional_env={"PUPPYPI_CAMERA": camera},
             output="screen",

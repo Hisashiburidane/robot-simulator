@@ -20,7 +20,7 @@ from rosidl_runtime_py.set_message import set_message_fields
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu, JointState, LaserScan, Range
 from std_msgs.msg import Bool
 from tf2_msgs.msg import TFMessage
-from tf2_ros import Buffer, TransformException, TransformListener
+from tf2_ros import Buffer, TransformException
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
@@ -32,7 +32,7 @@ class SimulatorAdapter(Node):
         self.cmd_topic = cmd_topic
         self.namespace = self.get_namespace().strip("/")
         self.map_frame = None
-        # TODO(L3-02): Verify optional camera and external-map QoS policies on native ROS 2.
+        # TODO(L3-02): Run the Humble sensor, timing and QoS checks, including the optional camera.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         outputs = {
             "/clock": (Clock, 10),
@@ -59,9 +59,19 @@ class SimulatorAdapter(Node):
         self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
         self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Humble's TransformListener subscribes to the global TF topics.
+        self.create_subscription(TFMessage, self.topic_name("/tf"), self.receive_tf, 50)
+        self.create_subscription(TFMessage, self.topic_name("/tf_static"), self.receive_static_tf, latched)
         self.create_timer(0.01, self.read)
         self.create_timer(0.2, self.localization)
+
+    def receive_tf(self, message):
+        for transform in message.transforms:
+            self.tf_buffer.set_transform(transform, "ros2")
+
+    def receive_static_tf(self, message):
+        for transform in message.transforms:
+            self.tf_buffer.set_transform_static(transform, "ros2")
 
     def publish_remote(self, topic, msg):
         data = message_to_ordereddict(msg)

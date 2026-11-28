@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: base
     command: ["pnpm", "dev"]
     environment:
       PUPPYPI_PYTHON: /workspace/.venv/bin/python
@@ -21,6 +22,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: base
     command: ["uv", "run", "--frozen", "python", "-m", "sim", "--host", "0.0.0.0"]
     expose:
       - "9090"
@@ -35,6 +37,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: base
     command: ["sh", "scripts/test-container.sh"]
     environment:
       PUPPYPI_BRIDGE_URL: ws://simulator:9090

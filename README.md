@@ -101,15 +101,15 @@ ros2 launch examples/puppypi_sim.launch.py namespace:=puppypi url:=ws://127.0.0.
 另开终端，加载相同的 ROS 2 环境后，检查话题并启动已安装的 SLAM Toolbox。
 
 ```sh
-ros2 topic echo --once /scan
-ros2 run tf2_ros tf2_echo odom laser
-ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
-  slam_params_file:="$PWD/examples/slam_toolbox.yaml"
+ros2 topic echo --once /puppypi/scan --qos-reliability best_effort
+ros2 run tf2_ros tf2_echo puppypi/odom puppypi/laser --ros-args \
+  -r /tf:=/puppypi/tf -r /tf_static:=/puppypi/tf_static
+ros2 launch examples/slam_toolbox_sim.launch.py
 ```
 
-在浏览器驾驶机器人后，切到「SLAM」看地图，或者在 RViz 中将 Fixed Frame 设为 `map`，并把 RViz 的 `use_sim_time` 设为 `true`，添加 `/map` 和 `/scan`。适配器会转发仿真 `/clock`；算法节点和 RViz 必须设 `use_sim_time:=true`。适配器自身保留系统时间，以便持续读取 WebSocket 数据。适配器按 Sensor Data QoS 发布扫描和 IMU，并为 `/tf_static` 使用 Transient Local。加上 `--camera` 可桥接相机和标定。重置时钟会跳回零，重置实验后重新启动 SLAM Toolbox 可从空地图开始。
+在浏览器驾驶机器人后，切到「SLAM」看地图。也可以启动 `rviz2 --ros-args -p use_sim_time:=true -r /tf:=/puppypi/tf -r /tf_static:=/puppypi/tf_static`，将 Fixed Frame 设为 `puppypi/map`，添加 `/puppypi/map` 和 `/puppypi/scan`。算法节点使用全局仿真时钟 `/clock`，适配器使用系统时间持续读取 WebSocket。适配器按 Sensor Data QoS 发布扫描和 IMU，并以 Transient Local 发布静态 TF。启动适配器时可用 `camera:=true` 转发相机和标定。重置仿真时钟后，重新启动 SLAM Toolbox 可从空地图开始。
 
-适配器默认接收 `/cmd_vel`。通过 `--cmd-topic /cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
+上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
 ## ROS 仿真器工程路线图
 
@@ -152,7 +152,7 @@ docker compose --profile physics run --build --rm physics-test
 docker compose --profile ros2 up --build --abort-on-container-exit --exit-code-from ros2-test ros2-test
 ```
 
-测试检查 ROS 2 `/clock` 与 `use_sim_time`、扫描/里程计/IMU/关节状态、晚加入订阅者收到静态 TF、命名空间，以及 `/cmd_vel` 是否驱动模拟里程计；还会启动 SLAM Toolbox 并等待它发布地图。结果保存在 `runs/ros2-smoke.json`，版本和 stdout/stderr 证据在 `runs/ros2-validation/`，适配器和算法日志分别在 `runs/ros2-adapter.log`、`runs/slam-toolbox.log`。该路径不验证 Nav2 或真机固件。
+测试检查仿真时钟、扫描、里程计、IMU、关节状态、相机和晚加入订阅者的静态 TF。它发送速度指令检查模拟里程计变化，再确认 SLAM Toolbox 发布了有观测数据的地图和 `map→odom`，并检查地图和定位是否回到网页使用的 WebSocket。通过时会生成 `runs/ros2-smoke.json`。测试记录在 `runs/ros2-validation/`，适配器和算法日志分别写入 `runs/ros2-adapter.log`、`runs/slam-toolbox.log`。
 
 ## Python 与 Rust 实现约定
 
