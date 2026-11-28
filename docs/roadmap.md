@@ -1,0 +1,69 @@
+# ROS 仿真器工程路线图
+
+目标是让同一个算法可以先在虚拟 PuppyPi 上开发，再接入原生 ROS 2 和真机。下面按依赖划分层级。每一级以可运行的测试或实验作为交付条件。已有的姿态、感知、建图和导航可以作为后续各级的基准场景。
+
+## 维护方式
+
+- 本页是任务状态的唯一清单。每项使用固定编号，勾选表示约定的功能已经实现。未勾选项在链接的代码入口内有同编号的 `TODO(Ln-nn)`。一项任务可以涉及多个文件，主入口保留唯一一个编号标记。
+- 按编号实现任务时，在同一次变更中更新代码和本页。达到验收条件后，删除对应 TODO、勾选任务，并注明验证命令或可复现实验。新增任务时，同时登记编号、入口和验收条件。
+- 运行 `uv run --no-sync python scripts/check_roadmap.py` 检查编号、代码链接和 TODO 是否对应。
+
+L1 和部分 L3 待办从现有实现继续。L2 实验、L4 硬件建模和 L5 工程交付新增了草案接口或工程入口。其中 Rust 目录提供独立的 Cargo 骨架，实际仿真仍由 Python 后端运行。
+
+| 层级 | 建设重点 | 验收条件 |
+| --- | --- | --- |
+| L0 工程框架 | 仿真运行时、ROS 图、WebSocket 与前端入口分层 | 同一仿真运行时可直接步进，也可由 WebSocket 驱动。现有测试和前端构建通过。 |
+| L1 ROS 开发基线 | 时钟、坐标、状态生命周期、核心传感器和消息契约 | 一个外部客户端能发速度命令、看到机器人运动、收到同一时刻的扫描与 TF，并验证停车和重置。 |
+| L2 算法实验 | 固定场景、重复路线、故障注入、记录回放和指标 | 同一输入可重跑，可对比里程计、定位与地图在单一干扰下的变化。 |
+| L3 原生 ROS 2 集成 | DDS 接入、QoS、标准消息、SLAM Toolbox、AMCL 和 Nav2 | 在选定的 ROS 2 发行版里，用真实节点完成回环建图和一次有反馈、可取消的导航。 |
+| L4 机器人模型与硬件 | PuppyPi 实机规格、四足与地面接触、真实传感器模型、机械臂及附件 | 在同一套输入下，对比仿真和 PuppyPi 实测，记录偏差和适用范围。 |
+| L5 工程验证与交付 | 多机、性能、自动化回归、软件或硬件在环、Python/Rust 一致性 | 固定场景在 CI 中运行，结果可追溯，替换后端后可复用同一套外部契约测试。 |
+
+## L0 工程框架
+
+- [x] **L0-01** 提取 `sim/runtime.py`。在一处维护物理步进、PuppyPi 更新、采样顺序和静态传感器坐标。 [代码入口](../sim/runtime.py)
+- [x] **L0-02** 分开运行入口。 `sim/server.py` 负责实时节拍和 WebSocket，`sim/protocol.py` 负责虚拟 ROS 图和消息，`sim/__main__.py` 解析启动参数。 [代码入口](../sim/server.py)
+- [x] **L0-03** 提供可直接用于 CI 的基线入口。固定步数模式使用从零起算的整数纳秒时间，默认从仓库初始状态开始并输出 JSON。 [代码入口](../sim/__main__.py)
+
+```sh
+uv run python -m sim --steps 100
+```
+
+实时模式仍通过 `pnpm dev` 或 `uv run python -m sim` 启动。当前依赖关系是 Three.js 工作台和客户端通过 rosbridge 连接 ROS 图，ROS 图驱动仿真运行时，运行时调用场景、设备和算法实现。实时模式和固定步数报告都使用仿真时间戳。
+
+## L1 ROS 开发基线（进行中）
+
+- [x] **L1-01** 统一仿真时间、系统时间和单调时间的职责。实现运行、暂停、继续、单步、重置、倍率和重置时的时钟跳变处理。 [ROS 2 Clock and Time](https://design.ros2.org/articles/clock_and_time.html) · [Simulation Interfaces](https://github.com/ros-simulation/simulation_interfaces) [代码入口](../sim/runtime.py)
+- [x] **L1-02** 定义 v1 场景文档和实体接口。可保存与加载仓库、走廊和训练场、起始位姿、种子、传感器参数及道具；可查询、生成、移动和删除道具/障碍物。每步按设备控制、底盘运动与碰撞、传感器采样的顺序执行。 [代码入口](../sim/scenario.py)
+- [ ] **L1-03** 核对国际单位制、相机光学坐标、坐标变换及发布权。建立 `map → odom → base_link → sensor` 树，并单独记录仿真真值。冻结 TF、 odom、scan、IMU 和 joint states 的最低契约。 [REP 103](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0103.rst) · [REP 105](https://raw.githubusercontent.com/ros-infrastructure/rep/master/rep-0105.rst) [代码入口](../sim/runtime.py)
+- [ ] **L1-04** 确定命令优先级、超时和断开时的行为。统一速度、位姿、步态、动作与手动控制的切换。为重复请求、导航抢占、服务超时和错误状态确定可测试的结果。 [代码入口](../sim/protocol.py)
+- [ ] **L1-05** 将 ROS 消息字段、单位、发布频率和帧名变成契约测试。覆盖自定义话题、服务、动作、参数、节点发现、消息大小、慢客户端和断线重连。 [rosbridge 协议](https://github.com/RobotWebTools/rosbridge_suite/blob/ros2/ROSBRIDGE_PROTOCOL.md) [代码入口](../tests/test_wire.py)
+
+## L2 算法实验
+
+- [ ] **L2-01** 定义可运行的实验文件。包含场景、起始位姿、种子、传感器配置和按仿真步发送的控制序列。先用仓库闭合路线和长走廊直行做基准。 [代码入口](../sim/experiments.py)
+- [ ] **L2-02** 明确传感器配置及故障注入。覆盖激光量程、分辨率、遮挡、噪声与丢点，里程计尺度误差和漂移，IMU 偏置，相机帧率、时间戳和标定，以及观测延迟和断流。 [代码入口](../sim/experiments.py)
+- [ ] **L2-03** 录制、回放和对比控制、真值、TF、传感器与算法输出。保存可重复输入与实验元数据。原生 ROS 模式使用 rosbag2，并分别检查录回放数据和控制闭环。 [rosbag2](https://github.com/ros2/rosbag2) [代码入口](../sim/experiments.py)
+- [ ] **L2-04** 设置可计算的指标和清晰的基准。含终点偏差、对齐坐标后的轨迹误差、回环前后变化、地图误差、规划到点成功率、碰撞次数、延迟及实时因子。 [代码入口](../sim/experiments.py)
+- [ ] **L2-05** 建立课程实验集。覆盖颜色和标签识别与跟踪、巡线、台阶、球类互动、触摸、超声波、雷达跟随和抓放。每项标明合成数据、内置演示和外接算法的适用条件。 [Hiwonder PuppyPi 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/23.ROS2_AI_Vision_and_Tracking_Course.html) [代码入口](../sim/experiments.py)
+
+## L3 原生 ROS 2 集成
+
+- [ ] **L3-01** 选定参考的 ROS 2 发行版和 PuppyPi 固件版本，建立启动文件、ROS 参数、话题重映射和独立命名空间。用真机的接口清单核对 `puppy_control_msgs`、话题、服务和动作。 [代码入口](../examples/ros2_adapter.py)
+- [ ] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
+- [ ] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../examples/slam_toolbox.yaml)
+- [ ] **L3-04** 支持算法切换和地图导入导出。统一每条 TF 的发布权。内置扫描匹配、仿真真值、SLAM Toolbox 和 AMCL 各自具有明确的数据来源。 [代码入口](../sim/mapping.py)
+
+## L4 机器人模型与硬件
+
+- [ ] **L4-01** 用 PuppyPi 的尺寸、连杆、限位、质量、惯量和传感器外参建立 URDF/Xacro，区分用于显示的模型和碰撞形状。接入成熟物理引擎方案，用已有场景验证坡面、台阶和接触。 [Hiwonder 仿真课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/22.ROS2_Simulation_Course.html) [代码入口](../sim/robot_model.py) · [Xacro 骨架](../models/puppypi/puppypi.urdf.xacro)
+- [ ] **L4-02** 把舵机和关节接口接到运动控制，用真机数据校准步态、延迟、转弯、打滑、承重和姿态限制。在需要时使用 `ros2_control` 的硬件接口。 [ros2_control 硬件组件](https://control.ros.org/jazzy/doc/ros2_control/hardware_interface/doc/hardware_components_userdoc.html) [代码入口](../sim/robot_model.py)
+- [ ] **L4-03** 提升选装设备的保真度。完善机械臂和夹爪的工作空间、接触与抓取。完善雷达、相机、IMU、超声波与触摸的真实输出，处理遮挡、安装变化、传感器漂移和环境干扰。 [代码入口](../sim/robot_model.py)
+- [ ] **L4-04** 补全真机迁移所需的附件与课程接口。包括动作文件、LED、点阵、蜂鸣器和语音模块，以及可选的视觉模型、手势识别和 ASR/TTS 适配。用支持的硬件和固件版本标注实测兼容性。 [代码入口](../sim/robot_model.py)
+
+## L5 工程验证与交付
+
+- [ ] **L5-01** 加入多机实例、命名空间、共享场景与机器人之间的感知和碰撞。检查多客户端同时发命令与断线时的隔离。 [代码入口](../sim/fleet.py)
+- [ ] **L5-02** 建立分层测试。包含纯仿真测试、WebSocket 线协议测试、真实 ROS 2 集成测试、场景回归以及可选的真机联调。保存输入、版本、随机种子、日志和结果。 [代码入口](../sim/validation.py)
+- [ ] **L5-03** 建立运行指标与诊断。记录步进耗时、传感器帧率、丢包、队列和连接状态，用固定负载检查性能，提供可复现的安装和依赖版本。 [代码入口](../sim/diagnostics.py)
+- [ ] **L5-04** 以同一份场景、消息和实验契约验证候选 Rust 后端。对确定性数据做逐步对比，对随机传感器做统计对比。将差异记录为可复查的版本兼容信息。 [代码入口](../backends/rust/src/main.rs) · [Python 步进报告](../sim/__main__.py) · [对比接口](../sim/validation.py)

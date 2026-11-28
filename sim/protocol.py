@@ -105,6 +105,7 @@ def object_or_empty(value, description):
     return value
 
 
+# TODO(L1-04): Route teleop, navigation and skills through one command arbitration policy.
 class Bridge:
     def __init__(self, simulator):
         self.simulator = simulator

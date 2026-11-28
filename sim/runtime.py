@@ -48,6 +48,7 @@ class SimulationRuntime:
         })
         return self.puppy.samples(stamp_ns, samples, requested_topics, external_map)
 
+    # TODO(L1-03): Define frame authority for internal and external localization and freeze sensor frames.
     def static_transforms(self, stamp_ns: int) -> dict:
         frames = self.simulator.static_transforms(stamp_ns)
         frames["transforms"].append(transform(stamp_ns, "base_link", "ultrasonic_link", vector(x=0.33, z=0.29)))

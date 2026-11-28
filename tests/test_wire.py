@@ -9,6 +9,7 @@ URL = os.environ.get("PUPPYPI_BRIDGE_URL")
 
 
 @unittest.skipUnless(URL, "Set PUPPYPI_BRIDGE_URL to test a running simulator")
+# TODO(L1-05): Cover message cadence, frame names, graph operations, slow peers and reconnects.
 class WireContract(unittest.TestCase):
     def test_discover_subscribe_drive_timeout(self):
         from websockets.sync.client import connect

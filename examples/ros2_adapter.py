@@ -30,6 +30,7 @@ class SimulatorAdapter(Node):
         self.socket = socket
         self.cmd_topic = cmd_topic
         self.map_frame = None
+        # TODO(L3-02): Verify simulated time, sensor QoS and late subscriber behavior on native ROS 2.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         outputs = {
             "/clock": (Clock, 10),
@@ -118,6 +119,7 @@ class SimulatorAdapter(Node):
             publisher.publish(msg)
 
 
+# TODO(L3-01): Pin the reference ROS distribution and firmware, then expose launch and namespace settings.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="ws://127.0.0.1:9090")

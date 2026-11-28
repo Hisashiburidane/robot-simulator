@@ -3,3 +3,4 @@ dist/
 .venv/
 .venv-ros/
 __pycache__/
+/backends/rust/target/

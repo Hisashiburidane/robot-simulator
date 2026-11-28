@@ -1,3 +1,4 @@
+# TODO(L3-03): Use this configuration in the native SLAM run, then add AMCL and Nav2 scenarios.
 slam_toolbox:
   ros__parameters:
     solver_plugin: solver_plugins::CeresSolver

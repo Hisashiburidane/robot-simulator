@@ -2,9 +2,22 @@
 
 from dataclasses import replace
 from math import cos, floor, sin
+from pathlib import Path
+from typing import Literal, Protocol
 
 from sim.engine import GRID_HEIGHT, GRID_RESOLUTION, GRID_WIDTH, GRID_X, GRID_Y, Simulator, header, transform, vector
 from sim.navigation import wrap
+
+LocalizationSource = Literal["scan_match", "ground_truth", "slam_toolbox", "amcl"]
+
+
+# TODO(L3-04): Wire source selection to TF authority and add ROS occupancy grid import and export.
+class MappingSession(Protocol):
+    def select_source(self, source: LocalizationSource) -> None: ...
+
+    def load(self, source: Path) -> dict: ...
+
+    def save(self, grid: dict, destination: Path) -> None: ...
 
 
 class ScanMapper:
