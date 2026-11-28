@@ -24,7 +24,9 @@ COPY scripts/slam-loop-integration-container.sh ./scripts/slam-loop-integration-
 
 ENV PATH="/workspace/.venv-ros/bin:${PATH}"
 
-CMD ["bash", "-lc", "source /opt/ros/humble/setup.bash && exec python examples/ros2_adapter.py --url ws://simulator:9090 --namespace puppypi"]
+RUN bash -c 'source /opt/ros/humble/setup.bash && python -c "import examples.ros2_adapter; import examples.ros2_smoke_test"'
+
+CMD ["python", "examples/ros2_adapter.py", "--url", "ws://simulator:9090", "--namespace", "puppypi"]
 
 FROM slam AS nav2
 

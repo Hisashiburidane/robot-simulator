@@ -3,7 +3,6 @@ set -eo pipefail
 
 source /opt/ros/humble/setup.bash
 set -u
-export PYTHONPATH=/workspace
 mkdir -p runs
 
 python examples/ros2_adapter.py \
