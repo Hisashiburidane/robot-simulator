@@ -25,6 +25,9 @@ from sim.experiments import source_revision
 
 BRIDGE = "ws://127.0.0.1:9090"
 WINDOW_SIZE = (1280, 960)
+# Button centers in Humble's default toolbar layout at the configured window size and scale.
+INITIAL_POSE_TOOL = (275, 42)
+GOAL_TOOL = (410, 42)
 
 
 @contextmanager
@@ -85,8 +88,18 @@ def capture(output, name, window):
     subprocess.run(["import", "-window", window, str(output / f"{name}.png")], check=True, timeout=10)
 
 
-def rviz_subscribed(node, topic):
-    return any(endpoint.node_name == "rviz2" for endpoint in node.get_subscriptions_info_by_topic(topic))
+def subscribers(probe, topic):
+    return {endpoint.node_name for endpoint in probe.get_subscriptions_info_by_topic(topic)}
+
+
+def tf_listeners(probe, tf_topic, static_topic):
+    return {name for name in subscribers(probe, tf_topic) & subscribers(probe, static_topic)
+            if name.startswith("transform_listener_impl_")}
+
+
+def rviz_subscribed(probe, display_topics, tf_topics, existing_listeners):
+    return (all("rviz" in subscribers(probe, topic) for topic in display_topics)
+            and bool(tf_listeners(probe, *tf_topics) - existing_listeners))
 
 
 def run_slam(output, scenario):
@@ -95,27 +108,29 @@ def run_slam(output, scenario):
         stack.enter_context(process(output, "slam-adapter", sys.executable, "-m", "examples.ros2_adapter",
                                     "--url", BRIDGE, "--namespace", "puppypi"))
         stack.enter_context(process(output, "slam-toolbox", "ros2", "launch", "examples/slam_toolbox_sim.launch.py"))
+        probe = stack.enter_context(node(lambda: SmokeTest(False)))
+        result = probe.execute(require_map=True, bridge_url=BRIDGE)
+        display_topics = ["/puppypi/map", "/puppypi/scan"]
+        tf_topics = ["/puppypi/tf", "/puppypi/tf_static"]
+        existing_listeners = tf_listeners(probe, *tf_topics)
         rviz = stack.enter_context(process(output, "slam-rviz", "rviz2", "-d", "examples/puppypi-slam.rviz",
                                            "--ros-args", "-p", "use_sim_time:=true", "-r", "/tf:=/puppypi/tf",
                                            "-r", "/tf_static:=/puppypi/tf_static"))
         window = rviz_window(rviz)
-        probe = stack.enter_context(node(lambda: SmokeTest(False)))
-        result = probe.execute(require_map=True, bridge_url=BRIDGE)
-        topics = ["/puppypi/map", "/puppypi/scan", "/puppypi/tf", "/puppypi/tf_static"]
-        if not probe.spin_until(lambda: all(rviz_subscribed(probe, topic) for topic in topics), 10):
-            subscribers = {topic: [ep.node_name for ep in probe.get_subscriptions_info_by_topic(topic)] for topic in topics}
-            raise RuntimeError(f"RViz SLAM subscriptions did not become active: {subscribers}")
+        if not probe.spin_until(lambda: rviz_subscribed(probe, display_topics, tf_topics, existing_listeners), 10):
+            raise RuntimeError("RViz did not subscribe to the SLAM map, laser scan and TF")
         sleep(1)
         capture(output, "slam", window)
-        return {"subscribed_topics": topics, "odom_command_delta_m": result["odom_command_delta_m"],
+        return {"subscribed_topics": display_topics + tf_topics, "odom_command_delta_m": result["odom_command_delta_m"],
                 "screenshot": "slam.png"}
 
 
-def drag(selection, points):
+def drag(tool, points):
+    tool_x, tool_y = map(str, tool)
     x, y, end_x, end_y = map(str, points)
-    subprocess.run(["xdotool", "key", selection, "sleep", "0.2", "mousemove", x, y,
-                    "mousedown", "1", "mousemove", end_x, end_y, "sleep", "0.15", "mouseup", "1"],
-                   check=True, timeout=5)
+    subprocess.run(["xdotool", "mousemove", tool_x, tool_y, "click", "1", "sleep", "0.2",
+                    "mousemove", x, y, "sleep", "0.1", "mousedown", "1", "mousemove", end_x, end_y,
+                    "sleep", "0.15", "mouseup", "1"], check=True, timeout=5)
 
 
 def screen_projection(probe):
@@ -125,7 +140,7 @@ def screen_projection(probe):
 
     def sample(x, y):
         probe.pose_from_gui = None
-        drag("p", (x, y, x + 18, y))
+        drag(INITIAL_POSE_TOOL, (x, y, x + 18, y))
         probe.wait_for(lambda: probe.pose_from_gui is not None, 8, "pose published by RViz")
         position = probe.pose_from_gui.pose.pose.position
         return position.x, position.y
@@ -173,21 +188,27 @@ def run_nav2(output, scenario):
                                     "--url", BRIDGE))
         stack.enter_context(process(output, "nav2-bringup", "ros2", "launch", "examples/nav2_sim.launch.py",
                                     f"map:={map_dir / 'map.yaml'}"))
+        probe = stack.enter_context(node(Nav2RvizProbe))
+        probe.wait_for_active(probe.amcl_state, "AMCL lifecycle")
+        display_topics = ["/map", "/global_costmap/costmap", "/scan", "/plan"]
+        tf_topics = ["/tf", "/tf_static"]
+        existing_listeners = tf_listeners(probe, *tf_topics)
         rviz = stack.enter_context(process(output, "nav2-rviz", "rviz2", "-d", "examples/puppypi-nav2.rviz",
                                            "--ros-args", "-p", "use_sim_time:=true"))
         window = rviz_window(rviz)
-        probe = stack.enter_context(node(Nav2RvizProbe))
-        probe.wait_for_active(probe.amcl_state, "AMCL lifecycle")
-        topics = ["/map", "/global_costmap/costmap", "/scan", "/plan", "/tf", "/tf_static"]
-        probe.wait_for(lambda: probe.map is not None and all(rviz_subscribed(probe, topic) for topic in topics),
+        probe.wait_for(lambda: probe.map is not None and rviz_subscribed(probe, display_topics, tf_topics, existing_listeners),
                        20, "saved map and RViz subscriptions")
         sleep(1)
         capture(output, "nav2-before-pose", window)
-        project = screen_projection(probe)
+        try:
+            project = screen_projection(probe)
+        except RuntimeError:
+            capture(output, "nav2-pose-error", window)
+            raise
         initial = scenario["initial_pose"]
         x, y = initial["x"], initial["y"]
         probe.pose_from_gui = probe.amcl = None
-        drag("p", (*project(x, y), *project(x + 0.4, y)))
+        drag(INITIAL_POSE_TOOL, (*project(x, y), *project(x + 0.4, y)))
         probe.wait_for(lambda: probe.pose_from_gui is not None, 8, "RViz initial pose")
         initial_error = probe.distance(probe.pose_from_gui.pose.pose.position, x, y)
         if probe.pose_from_gui.header.frame_id != "map" or initial_error > 0.15:
@@ -197,7 +218,7 @@ def run_nav2(output, scenario):
 
         probe.wait_for_active(probe.navigator_state, "Nav2 navigator lifecycle")
         goal_x, goal_y = -1.5, -0.8
-        drag("g", (*project(goal_x, goal_y), *project(goal_x + 0.4, goal_y)))
+        drag(GOAL_TOOL, (*project(goal_x, goal_y), *project(goal_x + 0.4, goal_y)))
         probe.wait_for(lambda: probe.goal_from_gui is not None and probe.plan is not None and len(probe.plan.poses) > 1,
                        20, "RViz goal and Nav2 path")
         goal = probe.goal_from_gui.pose.position
@@ -209,7 +230,8 @@ def run_nav2(output, scenario):
         error = probe.distance(probe.odom_position(), goal.x, goal.y)
         if error > 0.45:
             raise RuntimeError(f"simulated robot stopped {error:.3f} m from the RViz goal")
-        return {"subscribed_topics": topics, "initial_pose_error_m": initial_error, "goal_xy_m": [goal.x, goal.y],
+        return {"subscribed_topics": display_topics + tf_topics, "initial_pose_error_m": initial_error,
+                "goal_xy_m": [goal.x, goal.y],
                 "arrival_error_m": error, "screenshot": "nav2-plan.png"}
 
 

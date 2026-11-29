@@ -118,7 +118,7 @@ rviz2 -d examples/puppypi-slam.rviz --ros-args -p use_sim_time:=true \
 
 上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
-在 PuppyPi 上加载其 ROS 2 环境和厂商工作区后，可以用下列脚本记录系统、`puppy_control_msgs` 版本和当前 ROS 图，用于核对仿真接口。把脚本放到真机上的任意目录即可。它只读取包信息和发现话题、服务及动作。 [采集脚本](examples/puppypi_hardware_inventory.sh)
+PuppyPi 在热点直连模式下的默认地址是 `192.168.149.1`，局域网模式的地址可以在 WonderPi 里长按机器人图标查看。连入真机后，在厂商镜像的 ROS 2 终端中加载工作区，从容器可访问的目录运行下面的脚本。它只读取系统信息、`puppy_control_msgs` 版本和 ROS 图。 [Hiwonder 连接及 ROS 2 环境说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/3.Remote_Tool_Installation_Connection.html) · [采集脚本](examples/puppypi_hardware_inventory.sh)
 
 ```sh
 bash puppypi_hardware_inventory.sh > puppypi-hardware-inventory.txt
