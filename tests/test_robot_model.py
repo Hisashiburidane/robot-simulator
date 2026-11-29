@@ -5,7 +5,7 @@ import unittest
 
 from sim.engine import Planar
 from sim.robot_model import (
-    FourLegRuntime, GaitJointController, JOINT_NAMES, PyBulletBackend, SensorErrorProfile,
+    FourLegRuntime, GaitJointController, JOINT_NAMES, PyBulletBackend, SensorErrorProfile, SensorMount,
     PyBulletDeviceSuite, PyBulletLidar,
 )
 
@@ -77,6 +77,22 @@ class PyBulletBackendTests(unittest.TestCase):
             SensorErrorProfile(lidar_dropout_probability=1.1)
         with self.assertRaises(ValueError):
             SensorErrorProfile(imu_gyro_std_rad_s=-0.1)
+
+    def test_sensor_mount_changes_ultrasonic_ray_and_invalid_mounts_are_rejected(self):
+        with PyBulletBackend() as physics:
+            shape = physics.bullet.createCollisionShape(physics.bullet.GEOM_BOX,
+                halfExtents=(0.1, 0.1, 0.3), physicsClientId=physics.client)
+            physics.bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=shape,
+                basePosition=(0.33, 1.0, 0.59), physicsClientId=physics.client)
+            default = PyBulletDeviceSuite(width=32, height=32).sample(
+                20_000_000, physics, camera=False)["/ultrasonic"]["range"]
+            rotated = PyBulletDeviceSuite(width=32, height=32,
+                mounts={"ultrasonic": SensorMount((0.33, 0.0, 0.29), (0, 0, math.pi / 2))})
+            mounted = rotated.sample(20_000_000, physics, camera=False)["/ultrasonic"]["range"]
+            self.assertEqual(default, 4.0)
+            self.assertAlmostEqual(mounted, 0.9, delta=0.03)
+        with self.assertRaises(ValueError):
+            SensorMount((0.0, 0.0), (0.0, 0.0, 0.0))
 
     def test_stairs_and_slope_courses_build(self):
         for terrain in ("stairs", "slope"):

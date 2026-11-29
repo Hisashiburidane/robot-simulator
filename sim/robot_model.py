@@ -48,6 +48,37 @@ class SensorErrorProfile:
             raise ValueError("IMU bias vectors must contain x, y and z")
 
 
+@dataclass(frozen=True)
+class SensorMount:
+    """Sensor pose relative to base_link: xyz metres and fixed-axis roll/pitch/yaw."""
+
+    xyz: tuple[float, float, float]
+    rpy: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    def __post_init__(self):
+        if len(self.xyz) != 3 or len(self.rpy) != 3 or any(
+            not isfinite(value) for value in (*self.xyz, *self.rpy)
+        ):
+            raise ValueError("sensor mount xyz and rpy must contain three finite values")
+
+
+DEFAULT_SENSOR_MOUNTS = {
+    "lidar": SensorMount((0.0, 0.0, 0.62)),
+    "imu": SensorMount((0.0, 0.0, 0.48)),
+    "ultrasonic": SensorMount((0.33, 0.0, 0.29)),
+    "camera": SensorMount((0.32, 0.0, 0.49)),
+}
+
+
+def _sensor_world_pose(physics: "PyBulletBackend", mount: SensorMount):
+    """Compose a base_link-relative mount with the simulated body pose."""
+    b = physics.bullet
+    truth = physics.ground_truth()
+    base_position, base_orientation = truth["position"], truth["orientation"]
+    local_orientation = b.getQuaternionFromEuler(mount.rpy)
+    return b.multiplyTransforms(base_position, base_orientation, mount.xyz, local_orientation)
+
+
 class PyBulletBackend:
     """CPU-only rigid-body backend. It deliberately does not start a GUI."""
 
@@ -250,26 +281,28 @@ class FourLegRuntime:
 class PyBulletLidar:
     """2D horizontal ray scan in the world frame, useful for sensor pipeline tests."""
 
-    # TODO(L4-03): Add calibrated camera/IMU/ultrasonic and arm/gripper contact adapters.
-
     def __init__(self, *, rays: int = 360, range_min: float = 0.12, range_max: float = 6.0,
                  height: float = 0.62, errors: SensorErrorProfile | None = None,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, mount: SensorMount | None = None):
         if rays < 8 or range_min <= 0 or range_max <= range_min:
             raise ValueError("invalid lidar geometry")
         self.rays, self.range_min, self.range_max, self.height = rays, range_min, range_max, height
         self.errors = errors or SensorErrorProfile()
         self.rng = rng or random.Random(0)
+        self.mount = mount or SensorMount((0.0, 0.0, height))
 
     def sample(self, physics: PyBulletBackend) -> tuple[float, ...]:
-        truth = physics.ground_truth()["position"]
-        x, y, z = truth
-        start = (x, y, z + self.height)
-        yaw = physics.ground_truth()["rpy"][2]
-        angles = [yaw - pi + 2 * pi * index / self.rays for index in range(self.rays)]
-        ends = [(x + self.range_max * cos(angle), y + self.range_max * sin(angle), z + self.height)
-                for angle in angles]
-        hits = physics.raycast([start] * self.rays, ends)
+        b = physics.bullet
+        position, orientation = _sensor_world_pose(physics, self.mount)
+        local_angles = [-pi + 2 * pi * index / self.rays for index in range(self.rays)]
+        local_ends = [(self.range_max * cos(angle), self.range_max * sin(angle), 0.0)
+                      for angle in local_angles]
+        # Apply the mount rotation to each ray endpoint while keeping one shared origin.
+        origin = tuple(position)
+        ends = [b.multiplyTransforms((0, 0, 0), orientation, endpoint, (0, 0, 0, 1))[0]
+                for endpoint in local_ends]
+        ends = [tuple(origin[axis] + endpoint[axis] for axis in range(3)) for endpoint in ends]
+        hits = physics.raycast([origin] * self.rays, ends)
         ranges = []
         for hit in hits:
             if self.rng.random() < self.errors.lidar_dropout_probability:
@@ -286,14 +319,21 @@ class PyBulletLidar:
 class PyBulletDeviceSuite:
     """Ray-based lidar/ultrasonic, rigid-body IMU, contacts and rendered RGB camera."""
 
+    # TODO(L4-03): Model camera image interference, touch hardware, and arm/gripper contact.
+
     def __init__(self, *, width=320, height=240, fov_degrees=60, seed=0,
-                 errors: SensorErrorProfile | None = None):
+                 errors: SensorErrorProfile | None = None,
+                 mounts: Mapping[str, SensorMount] | None = None):
         if not 32 <= width <= 1280 or not 32 <= height <= 960 or not 10 <= fov_degrees <= 120:
             raise ValueError("invalid camera resolution or field of view")
         self.width, self.height, self.fov = width, height, fov_degrees
         self.errors = errors or SensorErrorProfile()
         self.rng = random.Random(seed)
-        self.lidar = PyBulletLidar(errors=self.errors, rng=self.rng)
+        self.mounts = {**DEFAULT_SENSOR_MOUNTS, **(mounts or {})}
+        unknown_mounts = set(self.mounts) - DEFAULT_SENSOR_MOUNTS.keys()
+        if unknown_mounts:
+            raise ValueError(f"unknown sensor mounts: {', '.join(sorted(unknown_mounts))}")
+        self.lidar = PyBulletLidar(errors=self.errors, rng=self.rng, mount=self.mounts["lidar"])
         self.last_linear_velocity = (0.0, 0.0, 0.0)
         self.seed = seed
 
@@ -315,28 +355,30 @@ class PyBulletDeviceSuite:
             "scan_time": physics.time_step, "range_min": self.lidar.range_min,
             "range_max": self.lidar.range_max, "ranges": list(ranges), "intensities": [],
         }
-        ultrasonic_x = position[0] + 0.33 * cos(yaw)
-        ultrasonic_y = position[1] + 0.33 * sin(yaw)
-        ultrasonic_origin = (ultrasonic_x, ultrasonic_y, position[2] + 0.29)
-        ultrasonic_end = (ultrasonic_x + 4.0 * cos(yaw), ultrasonic_y + 4.0 * sin(yaw), position[2] + 0.29)
+        ultrasonic_origin, ultrasonic_orientation = _sensor_world_pose(physics, self.mounts["ultrasonic"])
+        ultrasonic_end = b.multiplyTransforms(ultrasonic_origin, ultrasonic_orientation,
+            (4.0, 0.0, 0.0), (0, 0, 0, 1))[0]
         ultra = physics.raycast([ultrasonic_origin], [ultrasonic_end])[0]
         linear = truth["linear_velocity"]
         acceleration = tuple((linear[index] - self.last_linear_velocity[index]) / physics.time_step
                              for index in range(3))
         self.last_linear_velocity = linear
         specific_force_world = (acceleration[0], acceleration[1], acceleration[2] - physics.gravity)
-        orientation_inverse = (-orientation[0], -orientation[1], -orientation[2], orientation[3])
-        specific_force_body = b.rotateVector(orientation_inverse, specific_force_world)
-        noisy_gyro = tuple(truth["angular_velocity"][axis]
+        _, imu_orientation = _sensor_world_pose(physics, self.mounts["imu"])
+        imu_orientation_inverse = (-imu_orientation[0], -imu_orientation[1],
+                                   -imu_orientation[2], imu_orientation[3])
+        specific_force_sensor = b.rotateVector(imu_orientation_inverse, specific_force_world)
+        angular_velocity_sensor = b.rotateVector(imu_orientation_inverse, truth["angular_velocity"])
+        noisy_gyro = tuple(angular_velocity_sensor[axis]
             + self.errors.imu_gyro_bias_rad_s[axis]
             + self.rng.gauss(0, self.errors.imu_gyro_std_rad_s) for axis in range(3))
-        noisy_acceleration = tuple(specific_force_body[axis]
+        noisy_acceleration = tuple(specific_force_sensor[axis]
             + self.errors.imu_acceleration_bias_m_s2[axis]
             + self.rng.gauss(0, self.errors.imu_acceleration_std_m_s2) for axis in range(3))
         gyro_variance = self.errors.imu_gyro_std_rad_s ** 2
         acceleration_variance = self.errors.imu_acceleration_std_m_s2 ** 2
         imu = {
-            "header": header(stamp_ns, "imu_link"), "orientation": {"x": orientation[0], "y": orientation[1], "z": orientation[2], "w": orientation[3]},
+            "header": header(stamp_ns, "imu_link"), "orientation": {"x": imu_orientation[0], "y": imu_orientation[1], "z": imu_orientation[2], "w": imu_orientation[3]},
             "orientation_covariance": [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001],
             "angular_velocity": dict(zip(("x", "y", "z"), noisy_gyro)),
             "angular_velocity_covariance": [gyro_variance, 0, 0, 0, gyro_variance, 0, 0, 0, gyro_variance],
@@ -353,9 +395,11 @@ class PyBulletDeviceSuite:
         result = {"/scan": scan, "/imu/data": imu, "/ultrasonic": ultrasonic,
                   "/touch": {"data": any(truth["foot_contacts"].values())}}
         if camera:
-            eye = (position[0] + 0.32 * cos(yaw), position[1] + 0.32 * sin(yaw), position[2] + 0.49)
-            target = (eye[0] + cos(yaw), eye[1] + sin(yaw), eye[2] - 0.06 * sin(pitch))
-            view = b.computeViewMatrix(eye, target, (0, 0, 1))
+            eye, camera_orientation = _sensor_world_pose(physics, self.mounts["camera"])
+            forward = b.rotateVector(camera_orientation, (1, 0, 0))
+            camera_up = b.rotateVector(camera_orientation, (0, 0, 1))
+            target = tuple(eye[axis] + forward[axis] for axis in range(3))
+            view = b.computeViewMatrix(eye, target, camera_up)
             projection = b.computeProjectionMatrixFOV(self.fov, self.width / self.height, 0.05, 8.0)
             image = b.getCameraImage(self.width, self.height, view, projection,
                                      renderer=b.ER_TINY_RENDERER, physicsClientId=physics.client)
