@@ -1,6 +1,7 @@
 """Optional PyBullet four-legged model and deterministic device adapters."""
 
 import base64
+import random
 from dataclasses import dataclass
 from math import acos, atan2, ceil, cos, isfinite, pi, sin, tan
 from pathlib import Path
@@ -17,6 +18,34 @@ JOINT_NAMES = tuple(f"{leg}_{joint}" for leg in LEGS for joint in ("hip", "knee"
 class RobotDescription:
     urdf: Path = MODEL_PATH
     root_link: str = "base_link"
+
+
+@dataclass(frozen=True)
+class SensorErrorProfile:
+    """Repeatable additive sensor errors; all values use SI units."""
+
+    lidar_std_m: float = 0.0
+    lidar_dropout_probability: float = 0.0
+    imu_gyro_bias_rad_s: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    imu_acceleration_bias_m_s2: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    imu_gyro_std_rad_s: float = 0.0
+    imu_acceleration_std_m_s2: float = 0.0
+    ultrasonic_bias_m: float = 0.0
+    ultrasonic_std_m: float = 0.0
+
+    def __post_init__(self):
+        scalars = (self.lidar_std_m, self.lidar_dropout_probability, self.imu_gyro_std_rad_s,
+                   self.imu_acceleration_std_m_s2, self.ultrasonic_std_m)
+        vectors = (*self.imu_gyro_bias_rad_s, *self.imu_acceleration_bias_m_s2)
+        if any(not isfinite(value) for value in (*scalars, *vectors, self.ultrasonic_bias_m)):
+            raise ValueError("sensor error profile values must be finite")
+        if any(value < 0 for value in (self.lidar_std_m, self.imu_gyro_std_rad_s,
+                                       self.imu_acceleration_std_m_s2, self.ultrasonic_std_m)):
+            raise ValueError("sensor noise standard deviations cannot be negative")
+        if not 0 <= self.lidar_dropout_probability <= 1:
+            raise ValueError("lidar dropout probability must be between 0 and 1")
+        if len(self.imu_gyro_bias_rad_s) != 3 or len(self.imu_acceleration_bias_m_s2) != 3:
+            raise ValueError("IMU bias vectors must contain x, y and z")
 
 
 class PyBulletBackend:
@@ -224,10 +253,13 @@ class PyBulletLidar:
     # TODO(L4-03): Add calibrated camera/IMU/ultrasonic and arm/gripper contact adapters.
 
     def __init__(self, *, rays: int = 360, range_min: float = 0.12, range_max: float = 6.0,
-                 height: float = 0.62):
+                 height: float = 0.62, errors: SensorErrorProfile | None = None,
+                 rng: random.Random | None = None):
         if rays < 8 or range_min <= 0 or range_max <= range_min:
             raise ValueError("invalid lidar geometry")
         self.rays, self.range_min, self.range_max, self.height = rays, range_min, range_max, height
+        self.errors = errors or SensorErrorProfile()
+        self.rng = rng or random.Random(0)
 
     def sample(self, physics: PyBulletBackend) -> tuple[float, ...]:
         truth = physics.ground_truth()["position"]
@@ -238,23 +270,36 @@ class PyBulletLidar:
         ends = [(x + self.range_max * cos(angle), y + self.range_max * sin(angle), z + self.height)
                 for angle in angles]
         hits = physics.raycast([start] * self.rays, ends)
-        return tuple(max(self.range_min, min(self.range_max, hit["distance"] * self.range_max))
-                     if hit["hit"] else self.range_max for hit in hits)
+        ranges = []
+        for hit in hits:
+            if self.rng.random() < self.errors.lidar_dropout_probability:
+                ranges.append(float("inf"))
+            elif hit["hit"]:
+                distance = hit["distance"] * self.range_max
+                ranges.append(max(self.range_min, min(self.range_max,
+                    distance + self.rng.gauss(0, self.errors.lidar_std_m))))
+            else:
+                ranges.append(self.range_max)
+        return tuple(ranges)
 
 
 class PyBulletDeviceSuite:
     """Ray-based lidar/ultrasonic, rigid-body IMU, contacts and rendered RGB camera."""
 
-    def __init__(self, *, width=320, height=240, fov_degrees=60, seed=0):
+    def __init__(self, *, width=320, height=240, fov_degrees=60, seed=0,
+                 errors: SensorErrorProfile | None = None):
         if not 32 <= width <= 1280 or not 32 <= height <= 960 or not 10 <= fov_degrees <= 120:
             raise ValueError("invalid camera resolution or field of view")
         self.width, self.height, self.fov = width, height, fov_degrees
-        self.lidar = PyBulletLidar()
+        self.errors = errors or SensorErrorProfile()
+        self.rng = random.Random(seed)
+        self.lidar = PyBulletLidar(errors=self.errors, rng=self.rng)
         self.last_linear_velocity = (0.0, 0.0, 0.0)
         self.seed = seed
 
     def reset(self, seed: int) -> None:
         self.seed = seed
+        self.rng.seed(seed)
         self.last_linear_velocity = (0.0, 0.0, 0.0)
 
     def sample(self, stamp_ns: int, physics: PyBulletBackend, *, camera=True) -> Mapping[str, dict]:
@@ -282,18 +327,28 @@ class PyBulletDeviceSuite:
         specific_force_world = (acceleration[0], acceleration[1], acceleration[2] - physics.gravity)
         orientation_inverse = (-orientation[0], -orientation[1], -orientation[2], orientation[3])
         specific_force_body = b.rotateVector(orientation_inverse, specific_force_world)
+        noisy_gyro = tuple(truth["angular_velocity"][axis]
+            + self.errors.imu_gyro_bias_rad_s[axis]
+            + self.rng.gauss(0, self.errors.imu_gyro_std_rad_s) for axis in range(3))
+        noisy_acceleration = tuple(specific_force_body[axis]
+            + self.errors.imu_acceleration_bias_m_s2[axis]
+            + self.rng.gauss(0, self.errors.imu_acceleration_std_m_s2) for axis in range(3))
+        gyro_variance = self.errors.imu_gyro_std_rad_s ** 2
+        acceleration_variance = self.errors.imu_acceleration_std_m_s2 ** 2
         imu = {
             "header": header(stamp_ns, "imu_link"), "orientation": {"x": orientation[0], "y": orientation[1], "z": orientation[2], "w": orientation[3]},
             "orientation_covariance": [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001],
-            "angular_velocity": {"x": truth["angular_velocity"][0], "y": truth["angular_velocity"][1], "z": truth["angular_velocity"][2]},
-            "angular_velocity_covariance": [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001],
-            "linear_acceleration": {"x": specific_force_body[0], "y": specific_force_body[1], "z": specific_force_body[2]},
-            "linear_acceleration_covariance": [0.01, 0, 0, 0, 0.01, 0, 0, 0, 0.01],
+            "angular_velocity": dict(zip(("x", "y", "z"), noisy_gyro)),
+            "angular_velocity_covariance": [gyro_variance, 0, 0, 0, gyro_variance, 0, 0, 0, gyro_variance],
+            "linear_acceleration": dict(zip(("x", "y", "z"), noisy_acceleration)),
+            "linear_acceleration_covariance": [acceleration_variance, 0, 0, 0, acceleration_variance, 0, 0, 0, acceleration_variance],
         }
+        ultrasonic_range = ultra["distance"] * 4.0 if ultra["hit"] else 4.0
+        ultrasonic_range += self.errors.ultrasonic_bias_m + self.rng.gauss(0, self.errors.ultrasonic_std_m)
         ultrasonic = {
             "header": header(stamp_ns, "ultrasonic_link"), "radiation_type": 0,
             "field_of_view": 0.38, "min_range": 0.02, "max_range": 4.0,
-            "range": max(0.02, min(4.0, ultra["distance"] * 4.0)) if ultra["hit"] else 4.0,
+            "range": max(0.02, min(4.0, ultrasonic_range)),
         }
         result = {"/scan": scan, "/imu/data": imu, "/ultrasonic": ultrasonic,
                   "/touch": {"data": any(truth["foot_contacts"].values())}}

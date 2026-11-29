@@ -5,7 +5,7 @@ import unittest
 
 from sim.engine import Planar
 from sim.robot_model import (
-    FourLegRuntime, GaitJointController, JOINT_NAMES, PyBulletBackend,
+    FourLegRuntime, GaitJointController, JOINT_NAMES, PyBulletBackend, SensorErrorProfile,
     PyBulletDeviceSuite, PyBulletLidar,
 )
 
@@ -50,6 +50,33 @@ class PyBulletBackendTests(unittest.TestCase):
             image = base64.b64decode(devices["/image_raw"]["data"])
             self.assertEqual(len(image), 64 * 48 * 3)
             self.assertEqual(devices["/camera_info"]["width"], 64)
+
+    def test_sensor_errors_are_seeded_clamped_and_reported_in_covariance(self):
+        errors = SensorErrorProfile(lidar_std_m=0.015, imu_gyro_bias_rad_s=(0.1, 0, 0),
+            imu_gyro_std_rad_s=0.02, imu_acceleration_bias_m_s2=(0, 0, 0.3),
+            imu_acceleration_std_m_s2=0.1, ultrasonic_bias_m=0.04, ultrasonic_std_m=0.01)
+        with PyBulletBackend() as physics:
+            clean = PyBulletDeviceSuite(width=32, height=32, seed=11).sample(20_000_000, physics, camera=False)
+            first_suite = PyBulletDeviceSuite(width=32, height=32, seed=11, errors=errors)
+            second_suite = PyBulletDeviceSuite(width=32, height=32, seed=11, errors=errors)
+            first = first_suite.sample(20_000_000, physics, camera=False)
+            second = second_suite.sample(20_000_000, physics, camera=False)
+            self.assertEqual(first, second)
+            self.assertAlmostEqual(first["/imu/data"]["angular_velocity"]["x"]
+                - clean["/imu/data"]["angular_velocity"]["x"], 0.1, delta=0.08)
+            self.assertEqual(first["/imu/data"]["angular_velocity_covariance"][0], 0.0004)
+            self.assertAlmostEqual(first["/imu/data"]["linear_acceleration_covariance"][0], 0.01)
+            self.assertTrue(0.02 <= first["/ultrasonic"]["range"] <= 4.0)
+            self.assertTrue(all(0.12 <= value <= 6.0 or math.isinf(value)
+                                for value in first["/scan"]["ranges"]))
+            dropout = PyBulletLidar(rays=8, errors=SensorErrorProfile(lidar_dropout_probability=1.0))
+            self.assertTrue(all(math.isinf(value) for value in dropout.sample(physics)))
+
+    def test_sensor_error_profile_rejects_invalid_values(self):
+        with self.assertRaises(ValueError):
+            SensorErrorProfile(lidar_dropout_probability=1.1)
+        with self.assertRaises(ValueError):
+            SensorErrorProfile(imu_gyro_std_rad_s=-0.1)
 
     def test_stairs_and_slope_courses_build(self):
         for terrain in ("stairs", "slope"):
