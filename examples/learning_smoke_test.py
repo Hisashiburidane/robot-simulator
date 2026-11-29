@@ -1,0 +1,162 @@
+"""Exercise the browser's Vite-facing sockets against a native Humble graph."""
+
+import json
+from math import hypot
+import os
+from time import monotonic, sleep
+from urllib.request import urlopen
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
+from sim.learning import DeviceCatalog
+
+
+WEB = os.environ.get("PUPPYPI_LEARNING_TEST_HOST", "learning-web:5173")
+ORIGIN = "http://127.0.0.1:" + os.environ.get("PUPPYPI_LEARNING_WEB_PORT", "5175")
+NAMESPACE = os.environ.get("PUPPYPI_LEARNING_NAMESPACE", "puppypi").strip("/")
+
+
+def send(socket, **packet):
+    socket.send(json.dumps(packet))
+
+
+def wait(socket, accept, seconds=10):
+    deadline = monotonic() + seconds
+    while monotonic() < deadline:
+        packet = json.loads(socket.recv(timeout=max(0, deadline - monotonic())))
+        if accept(packet):
+            return packet
+    raise TimeoutError("expected WebSocket message did not arrive")
+
+
+def connect_web(path):
+    deadline = monotonic() + 25
+    while True:
+        try:
+            return connect(f"ws://{WEB}{path}", origin=ORIGIN, open_timeout=2)
+        except (WebSocketException, OSError, TimeoutError):
+            if monotonic() >= deadline:
+                raise
+            sleep(0.2)
+
+
+def run_command(socket, identifier, command):
+    send(socket, op="execute", id=identifier, command=command)
+    events = []
+
+    def finish(packet):
+        assert packet["id"] == identifier, packet
+        events.append(packet)
+        return packet["op"] in ("error", "exit")
+    final = wait(socket, finish, 18)
+    assert events[0]["op"] == "started" and final["op"] == "exit" and final["code"] == 0, events
+    return "".join(event["text"] for event in events if event["op"] == "output")
+
+
+def observed(socket, topic, condition):
+    packet = wait(socket, lambda packet: packet.get("topic") == topic and condition(packet["msg"]))
+    return packet["msg"]
+
+
+def virtual_call(socket, service, args):
+    send(socket, op="call_service", service=service, args=args, id=service)
+    packet = wait(socket, lambda packet: packet.get("id") == service)
+    assert packet["result"], packet
+
+
+def check_catalog(catalog):
+    assert catalog["version"] == 1
+    assert {"discover", "environment", "light", "patrol", "range", "vision"} == {scene["id"] for scene in catalog["scenes"]}
+    for namespace in ("alpha", "lab/bravo"):
+        smaller = DeviceCatalog().catalog("environment", namespace)
+        assert {device["id"] for device in smaller["devices"]} == {"temperature", "humidity"}
+        assert all(endpoint["name"].startswith(f"/{namespace}/") for device in smaller["devices"] for endpoint in device["endpoints"])
+    ids = {device["id"] for device in catalog["devices"]}
+    assert all(set(scene["device_ids"]) <= ids for scene in catalog["scenes"])
+
+
+def main():
+    with connect_web("/learn") as terminal, connect_web("/rosbridge") as browser:
+        with urlopen(f"http://{WEB}/", timeout=5) as page:
+            assert '<div id="root">' in page.read().decode()
+        send(terminal, op="catalog", id="catalog")
+        check_catalog(wait(terminal, lambda packet: packet["op"] == "catalog")["catalog"])
+        # Keep the lesson repeatable in a stack that may already have an open browser.
+        virtual_call(browser, "/sim/resume", {})
+        virtual_call(browser, "/sim/configure", {"layout": "warehouse", "preset": "ideal"})
+        virtual_call(browser, "/sim/reset", {})
+        for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision"):
+            send(browser, op="subscribe", topic=topic, throttle_rate=100)
+
+        prefix = ("/" + NAMESPACE) if NAMESPACE else ""
+        assert f"{prefix}/puppypi_sim_adapter" in run_command(terminal, "nodes", "ros2 node list")
+        for attempt in range(6):
+            services = run_command(terminal, f"services-{attempt}", "ros2 service list")
+            if f"{prefix}/sim/patrol/enable" in services:
+                break
+            sleep(0.4)
+        else:
+            raise AssertionError(f"native learning service was not discovered: {services!r}")
+        topics = run_command(terminal, "topics", "ros2 topic list -t")
+        assert f"{prefix}/sim/humidity [sensor_msgs/msg/RelativeHumidity]" in topics, topics
+        assert "relative_humidity: 0.5" in run_command(terminal, "default", f"ros2 topic echo --once {prefix}/sim/humidity")
+        run_command(terminal, "humidity", f"ros2 topic pub --once {prefix}/sim/environment/set_humidity std_msgs/msg/Float64 '{{data: 0.65}}'")
+        observed(browser, "/sim/humidity", lambda msg: msg["relative_humidity"] == 0.65)
+        virtual_call(browser, "/sim/fixtures", {"temperature": 30})
+        send(browser, op="call_service", service="/sim/fixtures", args={"temperature": 26, "humidity": 2}, id="invalid")
+        assert not wait(browser, lambda packet: packet.get("id") == "invalid")["result"]
+        assert "temperature: 30.0" in run_command(terminal, "temperature", f"ros2 topic echo --once {prefix}/sim/temperature")
+        run_command(terminal, "lamp", f"ros2 topic pub --once {prefix}/sim/torch std_msgs/msg/Bool '{{data: true}}'")
+        observed(browser, "/sim/led/color", lambda msg: msg == {"r": 1, "g": 1, "b": 1, "a": 1})
+
+        initial = observed(browser, "/sim/state", lambda msg: msg["layout"] == "warehouse")["truth"]
+        run_command(terminal, "move", f"ros2 topic pub --once {prefix}/cmd_vel geometry_msgs/msg/Twist '{{linear: {{x: 0.25}}}}'")
+        observed(browser, "/sim/state", lambda msg: hypot(msg["truth"]["x"]-initial["x"], msg["truth"]["y"]-initial["y"]) > 0.025)
+
+        patrol = f"ros2 service call {prefix}/sim/patrol/enable std_srvs/srv/SetBool"
+        premature = run_command(terminal, "premature", f"{patrol} '{{data: true}}'")
+        assert "success=False" in premature, premature
+        loaded = run_command(terminal, "training", f"ros2 service call {prefix}/sim/training/load std_srvs/srv/Trigger '{{}}'")
+        assert "success=True" in loaded, loaded
+        start = observed(browser, "/sim/state", lambda msg: msg["layout"] == "training")["truth"]
+        started = run_command(terminal, "patrol", f"{patrol} '{{data: true}}'")
+        assert "success=True" in started, started
+        observed(browser, "/sim/state", lambda msg: hypot(msg["truth"]["x"]-start["x"], msg["truth"]["y"]-start["y"]) > 0.08)
+        run_command(terminal, "stop", f"{patrol} '{{data: false}}'")
+        observed(browser, "/sim/puppy", lambda msg: msg["skill"] == "idle")
+        observed(browser, "/sim/state", lambda msg: not any(msg["velocity"].values()))
+        reloaded = run_command(terminal, "reload", f"ros2 service call {prefix}/sim/training/load std_srvs/srv/Trigger '{{}}'")
+        assert "success=True" in reloaded, reloaded
+        observed(browser, "/sim/state", lambda msg: msg["truth"] == start)
+        assert "relative_humidity: 0.5" in run_command(terminal, "reset-humidity", f"ros2 topic echo --once {prefix}/sim/humidity")
+        assert "angle_min:" in run_command(terminal, "scan", f"ros2 topic echo --once {prefix}/scan")
+        assert "distortion_model:" in run_command(terminal, "camera", f"ros2 topic echo --once {prefix}/camera_info")
+        vision = f"ros2 service call {prefix}/sim/vision/enable_color_detection std_srvs/srv/SetBool"
+        run_command(terminal, "vision", f"{vision} '{{data: true}}'")
+        observed(browser, "/sim/puppy", lambda msg: msg["skill"] == "color_detect")
+        send(browser, op="subscribe", topic="/image_raw/compressed")
+        observed(browser, "/image_raw/compressed", lambda msg: msg["data"].startswith("iVBOR"))
+        send(browser, op="unsubscribe", topic="/image_raw/compressed")
+        run_command(terminal, "vision-stop", f"{vision} '{{data: false}}'")
+
+        send(terminal, op="execute", id="echo", command=f"ros2 topic echo {prefix}/sim/humidity")
+        wait(terminal, lambda packet: packet["id"] == "echo" and packet["op"] == "output")
+        send(terminal, op="interrupt", id="echo")
+        assert wait(terminal, lambda packet: packet["id"] == "echo" and packet["op"] == "exit")["reason"] == "interrupted"
+        send(terminal, op="execute", id="incomplete", command="ros2 topic pub --once")
+        assert wait(terminal, lambda packet: packet["id"] == "incomplete")["op"] == "error"
+        with connect_web("/learn") as other:
+            send(other, op="execute", id="orphan", command=f"ros2 topic echo {prefix}/sim/humidity")
+            wait(other, lambda packet: packet["id"] == "orphan" and packet["op"] == "output")
+        for attempt in range(4):
+            info = run_command(terminal, f"subscriber-{attempt}", f"ros2 topic info {prefix}/sim/humidity")
+            if "Subscription count: 0" in info:
+                break
+        else:
+            raise AssertionError(info)
+        print("Passed catalog, Vite web page, native discovery, simulated environment, lamp, patrol, scan, camera, recognition and terminal interrupt and disconnect cleanup.")
+
+
+if __name__ == "__main__":
+    main()

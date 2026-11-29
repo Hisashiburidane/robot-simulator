@@ -2,17 +2,38 @@
 
 在 Mac 上用一台虚拟机器人学习 ROS。先练习发现接口、手写命令、读取设备和观察反馈，再进入巡航、视觉、建图和导航。独立的 Python 进程模拟机器人及其传感器，并提供 rosbridge WebSocket 接口。网页、Python 脚本和其他 rosbridge 客户端可以同时连接。
 
-当前网页提供虚拟 ROS 图、JSON 消息表单和 PuppyPi 设备控制，项目另有原生 ROS 2 Humble 适配器。计划中的学习首页将把设备按钮、可编辑的 ROS 2 命令和执行记录放在一起。目标与接口见 [学习工作台实施说明](docs/learning-workbench.md)，进度见 [工程路线图](docs/roadmap.md)。
+学习模式在浏览器中运行原生 ROS 2 Humble 命令。按钮生成可编辑的命令，命令输出和设备反馈都能看到。架构与课程说明见 [学习工作台实施说明](docs/learning-workbench.md)，任务状态见 [工程路线图](docs/roadmap.md)。
 
-## 容器启动
+## 启动 ROS 学习工作台
 
-需要 Docker Engine 和 Docker Compose。独立 `simulator` 服务使用 Python 和 uv 锁定依赖。网页开发及前端构建另用 Node 22 和 pnpm 12.23.0：
+```sh
+docker compose up --build learning-web
+```
+
+打开 [ROS 学习工作台](http://127.0.0.1:5175)。先在「发现接口」列出节点和话题，再去「温湿度」读取或调整数据。长时间运行的 `ros2 topic echo` 或 `ros2 topic hz` 可以在输入框用 Ctrl+C 或「中断」结束。「雷达与测距」「相机与识别」和「巡线」使用同一台虚拟机器人。宿主端口可通过 `PUPPYPI_LEARNING_WEB_PORT` 修改。
+
+若要在原生终端对照执行，可以进入学习容器。两边都默认使用 `/puppypi` 命名空间，并读写同一份状态。
+
+```sh
+docker compose exec learning bash -lc 'source /opt/ros/humble/setup.bash && exec bash'
+ros2 topic echo --once /puppypi/sim/temperature
+```
+
+测试使用同一个 Vite 入口，依次验证原生 CLI、仿真状态和浏览器使用的 WebSocket。
+
+```sh
+docker compose run --build --rm learning-test
+```
+
+## 启动独立仿真工作台
+
+需要 Docker Engine 和 Docker Compose。独立 `simulator` 服务使用 Python 和 uv 锁定依赖。网页开发及前端构建另用 Node 22 和 pnpm 12.23.0。
 
 ```sh
 docker compose up --build dev
 ```
 
-打开 [机器人实验台](http://127.0.0.1:5173)。源码目录挂载进容器，前端和 Python 后端会随代码变化重载。停止后运行 `docker compose down`。
+打开 [机器人实验台](http://127.0.0.1:5173)。源码目录挂载进容器，前端和 Python 后端会随代码变化重载。
 
 运行容器内的前端构建、Python 单元/集成测试、WebSocket 线协议测试和路线图一致性检查：
 
@@ -58,7 +79,7 @@ uv run python examples/scan.py
 
 ## 虚拟 ROS 实验
 
-网页默认打开「ROS 工作台」。可以查看节点、选择话题订阅或发布消息，也可以用 JSON 调用服务和发送动作目标。先订阅 `/sim/state` 查看仿真状态，或者向 `/sim/run_action` 发送坐下目标，在下方 3D 视图里观察动作。顶部可以复制 WebSocket 地址，方便外部客户端接入。
+独立仿真模式默认打开「ROS 工作台」。可以查看节点、选择话题订阅或发布消息，也可以用 JSON 调用服务和发送动作目标。先订阅 `/sim/state` 查看仿真状态，或者向 `/sim/run_action` 发送坐下目标，在下方 3D 视图里观察动作。顶部可以复制 WebSocket 地址，方便外部客户端接入。
 
 切到「机器人与设备」可以手动驾驶、打开训练场，操作相机、机械臂和课程技能。切到「雷达与 SLAM」可以对比走廊与仓库的地图，调整传感器干扰，或在地图上选取导航目标。三个视图共享同一台仿真机器人。Python 后端可以单独启动，浏览器关闭后仍能处理接口。
 

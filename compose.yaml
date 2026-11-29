@@ -109,3 +109,50 @@ services:
       RMW_IMPLEMENTATION: rmw_fastrtps_cpp
     volumes:
       - ./runs:/workspace/runs
+
+  learning:
+    profiles: [learning]
+    build:
+      context: .
+      dockerfile: Dockerfile.ros2
+      target: learning
+    init: true
+    environment:
+      PUPPYPI_LEARNING_NAMESPACE: ${PUPPYPI_LEARNING_NAMESPACE:-puppypi}
+      ROS_DOMAIN_ID: "59"
+      ROS_LOCALHOST_ONLY: "1"
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+    depends_on:
+      simulator:
+        condition: service_healthy
+
+  learning-web:
+    profiles: [learning]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: base
+    command: ["pnpm", "exec", "vite", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+    environment:
+      VITE_LEARNING_MODE: "true"
+      LEARNING_ROSBRIDGE_PROXY: ws://simulator:9090
+      LEARNING_TERMINAL_PROXY: ws://learning:9190
+    ports:
+      - "127.0.0.1:${PUPPYPI_LEARNING_WEB_PORT:-5175}:5173"
+    depends_on:
+      - learning
+
+  learning-test:
+    profiles: [learning]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: base
+    command: ["python", "-m", "sim.validation", "--manifest", "validation/learning.json", "--output", "runs/learning-validation"]
+    environment:
+      PUPPYPI_LEARNING_NAMESPACE: ${PUPPYPI_LEARNING_NAMESPACE:-puppypi}
+      PUPPYPI_LEARNING_WEB_PORT: ${PUPPYPI_LEARNING_WEB_PORT:-5175}
+    volumes:
+      - ./runs:/workspace/runs
+    depends_on:
+      - learning-web

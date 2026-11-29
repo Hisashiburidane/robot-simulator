@@ -11,9 +11,10 @@ import theme from 'antd/es/theme'
 import { Arena } from './Arena'
 import { Drive } from './Drive'
 import { MapView } from './MapView'
+import { LearningLab } from './LearningLab'
 import { PuppyDevices, RosConsole } from './RosLab'
 import { mechForms, type MechForm } from './mechModels'
-import { bridgeUrl, type Settings } from './protocol'
+import { bridgeUrl, learningMode, type Settings } from './protocol'
 import { modelOptions, type RobotModelId } from './robotModels'
 import { useSimulation } from './useSimulation'
 import 'antd/dist/reset.css'
@@ -27,6 +28,7 @@ const sliders = [
   { key: 'drift', label: '里程计漂移', multiplier: 100, maximum: 25, unit: '%' },
 ] as const
 const workspaces = [
+  { label: 'ROS 学习', value: 'learning', description: '发现接口、执行 ROS 2 命令，并观察设备反馈。' },
   { label: 'ROS 工作台', value: 'ros', description: '浏览虚拟 ROS 图，向 PuppyPi 发送命令并查看返回消息。' },
   { label: '机器人与设备', value: 'robot', description: '驾驶 PuppyPi，练习姿态、步态、相机和机械臂控制。' },
   { label: '雷达与 SLAM', value: 'mapping', description: '观察激光、里程计和建图结果，比较传感器干扰。' },
@@ -57,7 +59,7 @@ function Panel({ icon, title, action, children, className = '' }: {
 function App() {
   const sim = useSimulation()
   const { state } = sim
-  const [workspace, setWorkspace] = useState<Workspace>('ros')
+  const [workspace, setWorkspace] = useState<Workspace>(learningMode ? 'learning' : 'ros')
   const [showScan, setShowScan] = useState(true)
   const [cameraReset, setCameraReset] = useState(0)
   const [focusModel, setFocusModel] = useState(0)
@@ -94,7 +96,7 @@ function App() {
     </header>
     <main className="frame workspace">
       {!sim.replay && <nav className="workspace-nav" aria-label="实验台视图">
-        <Segmented<Workspace> value={workspace} options={workspaces.map(({ label, value }) => ({ label, value }))}
+        <Segmented<Workspace> value={workspace} options={workspaces.filter(({ value }) => value !== 'learning' || learningMode).map(({ label, value }) => ({ label, value }))}
           onChange={(next) => { setWorkspace(next); setPickGoal(false) }} />
       </nav>}
       <div className="intro">
@@ -116,10 +118,13 @@ function App() {
       </div>
       {!sim.connected && !sim.replay && <Alert type="info" className="offline" showIcon message={<span>仿真器尚未连接。使用 <code>pnpm dev</code> 启动完整实验台。</span>} />}
       {sim.error && <Alert type="error" showIcon message={sim.error} />}
+      {!sim.replay && learningMode && <div hidden={workspace !== 'learning'}>
+        <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready} visible={workspace === 'learning'} /></Panel>
+      </div>}
       {!sim.replay && <div hidden={workspace !== 'ros'} className="ros-workspace">
         <Panel icon="lab" title="ROS 接口与消息"><RosConsole /></Panel>
       </div>}
-      <div className={mapping ? 'workspace-grid' : 'stack'}>
+      {workspace !== 'learning' && <div className={mapping ? 'workspace-grid' : 'stack'}>
         <div className="stack">
           <Panel icon="view" title="仿真视图" className="arena-panel" action={
             <div className="view-actions">
@@ -207,7 +212,7 @@ function App() {
             </div>
           </Panel>
         </div>}
-      </div>
+      </div>}
     </main>
   </>
 }

@@ -3,9 +3,11 @@
 import argparse
 from base64 import b64decode
 from contextlib import suppress
+from dataclasses import asdict
 import json
 from math import inf, nan
 import os
+from time import monotonic, monotonic_ns
 
 import rclpy
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
@@ -17,16 +19,20 @@ from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from rosidl_runtime_py.convert import message_to_ordereddict
 from rosidl_runtime_py.set_message import set_message_fields
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu, JointState, LaserScan, Range
-from std_msgs.msg import Bool
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu, JointState, LaserScan, Range, RelativeHumidity, Temperature
+from std_msgs.msg import Bool, ColorRGBA, Float64
+from std_srvs.srv import SetBool, Trigger
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
+from sim.perception import fixtures
+from sim.world import WORLD
+
 
 class SimulatorAdapter(Node):
-    def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False):
+    def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False, *, learning=False):
         super().__init__("puppypi_sim_adapter", namespace=namespace)
         self.socket = socket
         self.cmd_topic = cmd_topic
@@ -43,20 +49,41 @@ class SimulatorAdapter(Node):
             "/joint_states": (JointState, 10),
             "/ultrasonic": (Range, qos_profile_sensor_data),
             "/touch": (Bool, 10),
+            "/sim/temperature": (Temperature, 10),
+            "/sim/humidity": (RelativeHumidity, 10),
+            "/sim/led/color": (ColorRGBA, 10),
         }
+        camera_outputs = {}
         if camera:
-            outputs.update({
+            camera_outputs = {
                 "/image_raw": (Image, qos_profile_sensor_data),
                 "/image_raw/compressed": (CompressedImage, qos_profile_sensor_data),
                 "/camera_info": (CameraInfo, qos_profile_sensor_data),
-            })
+            }
+            outputs.update(camera_outputs)
         if ground_truth:
             outputs["/sim/ground_truth"] = (Odometry, 10)
         self.outputs = {}
+        self.camera_topics = camera_outputs if learning else {}
+        self.active_camera = set()
         for topic, (kind, qos) in outputs.items():
             self.outputs[topic] = (kind, self.create_publisher(kind, self.topic_name(topic), qos))
-            socket.send(json.dumps({"op": "subscribe", "topic": topic}))
+            if topic not in self.camera_topics:
+                socket.send(json.dumps({"op": "subscribe", "topic": topic}))
 
+        for topic, kind in (
+            ("/sim/torch", Bool),
+            ("/sim/environment/set_temperature", Float64),
+            ("/sim/environment/set_humidity", Float64),
+        ):
+            self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
+        if learning:
+            self.create_service(Trigger, self.topic_name("/sim/training/load"), self.load_training)
+            self.create_service(SetBool, self.topic_name("/sim/patrol/enable"),
+                                self.skill_service("line_follow", "需要先加载训练场"))
+            self.create_service(SetBool, self.topic_name("/sim/vision/enable_color_detection"),
+                                self.skill_service("color_detect"))
+            self.create_timer(0.2, self.update_camera_subscriptions)
         self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
         self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
         self.tf_buffer = Buffer()
@@ -102,6 +129,70 @@ class SimulatorAdapter(Node):
             for item in value:
                 self.namespace_frames(item, remove=remove)
 
+    def topic_relay(self, topic):
+        def relay(msg):
+            self.publish_remote(topic, msg)
+        return relay
+
+    def update_camera_subscriptions(self):
+        desired = {topic for topic in self.camera_topics if self.outputs[topic][1].get_subscription_count()}
+        for topic in desired - self.active_camera:
+            self.socket.send(json.dumps({"op": "subscribe", "topic": topic}))
+        for topic in self.active_camera - desired:
+            self.socket.send(json.dumps({"op": "unsubscribe", "topic": topic}))
+        self.active_camera = desired
+
+    def remote_call(self, service, args):
+        # ROS callbacks and the read timer share the single-threaded executor.
+        # Continue relaying samples while waiting for this short simulator service.
+        request_id = f"learning-service-{monotonic_ns()}"
+        self.socket.send(json.dumps({"op": "call_service", "service": service, "args": args, "id": request_id}))
+        deadline = monotonic() + 2
+        while True:
+            packet = json.loads(self.socket.recv(timeout=max(0, deadline - monotonic())))
+            if packet["op"] == "service_response" and packet.get("id") == request_id:
+                return packet["result"], packet.get("values", {})
+            self.receive_packet(packet)
+
+    def load_training(self, _request, response):
+        try:
+            ok, values = self.remote_call("/sim/scenario", {})
+        except TimeoutError:
+            response.message = "模拟器响应超时"
+            return response
+        if not ok:
+            response.message = values.get("message", "无法读取当前场景")
+            return response
+        scenario = {
+            **values["scenario"], "layout": "training", "initial_pose": WORLD["start"],
+            "fixtures": [asdict(item) for item in fixtures("training").values()],
+        }
+        return self.complete_service(response, "/sim/scenario", {"action": "load", "scenario": scenario})
+
+    def skill_service(self, mode, training_error=None):
+        def relay(request, response):
+            if request.data and training_error:
+                try:
+                    ok, values = self.remote_call("/sim/scenario", {})
+                except TimeoutError:
+                    response.message = "模拟器响应超时"
+                    return response
+                if not ok or values.get("scenario", {}).get("layout") != "training":
+                    response.message = training_error
+                    return response
+            return self.complete_service(response, "/sim/skills", {"mode": mode if request.data else "idle"})
+        return relay
+
+    def complete_service(self, response, service, args):
+        try:
+            ok, values = self.remote_call(service, args)
+        except TimeoutError:
+            response.message = "模拟器响应超时"
+            return response
+        response.success = ok and values.get("success", True)
+        response.message = values.get("message", "操作已执行" if response.success else "操作失败")
+        return response
+
     def command(self, msg):
         self.publish_remote(self.cmd_topic, msg)
 
@@ -130,38 +221,40 @@ class SimulatorAdapter(Node):
                 packet = json.loads(self.socket.recv(timeout=0))
             except TimeoutError:
                 break
-            if packet["op"] == "status":
-                self.get_logger().warning(packet["msg"])
-            if packet["op"] != "publish":
-                continue
-            kind, publisher = self.outputs[packet["topic"]]
-            data = packet["msg"]
-            if kind is TFMessage:
-                data["transforms"] = [
-                    entry for entry in data["transforms"]
-                    if entry.get("header", {}).get("frame_id") != "map"
-                ]
-            self.namespace_frames(data)
-            if kind is LaserScan:
-                maximum = data["range_max"]
-                data["ranges"] = [
-                    nan if value is None else inf if value >= maximum else float(value)
-                    for value in data["ranges"]
-                ]
-            elif kind in (Image, CompressedImage):
-                data["data"] = list(b64decode(data["data"]))
-            msg = kind()
-            if kind is TFMessage:
-                for entry in data["transforms"]:
-                    frame = TransformStamped()
-                    set_message_fields(frame, entry)
-                    msg.transforms.append(frame)
-            else:
-                set_message_fields(msg, data)
-            publisher.publish(msg)
+            self.receive_packet(packet)
+
+    def receive_packet(self, packet):
+        if packet["op"] == "status":
+            self.get_logger().warning(packet["msg"])
+        if packet["op"] != "publish":
+            return
+        kind, publisher = self.outputs[packet["topic"]]
+        data = packet["msg"]
+        if kind is TFMessage:
+            data["transforms"] = [
+                entry for entry in data["transforms"]
+                if entry.get("header", {}).get("frame_id") != "map"
+            ]
+        self.namespace_frames(data)
+        if kind is LaserScan:
+            maximum = data["range_max"]
+            data["ranges"] = [
+                nan if value is None else inf if value >= maximum else float(value)
+                for value in data["ranges"]
+            ]
+        elif kind in (Image, CompressedImage):
+            data["data"] = list(b64decode(data["data"]))
+        msg = kind()
+        if kind is TFMessage:
+            for entry in data["transforms"]:
+                frame = TransformStamped()
+                set_message_fields(frame, entry)
+                msg.transforms.append(frame)
+        else:
+            set_message_fields(msg, data)
+        publisher.publish(msg)
 
 
-# TODO(L6-01): Run this adapter persistently against the same simulator as the browser.
 # TODO(L3-01): Confirm package/topic compatibility against the connected PuppyPi firmware.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,11 +264,12 @@ def main():
     parser.add_argument("--camera", action="store_true", default=os.environ.get("PUPPYPI_CAMERA", "").lower() in ("true", "1"),
                         help="Relay image and camera calibration topics")
     parser.add_argument("--ground-truth", action="store_true", help="Relay simulator truth on /sim/ground_truth")
+    parser.add_argument("--learning", action="store_true", help="Enable learning services and on-demand camera")
     args, ros_args = parser.parse_known_args()
     rclpy.init(args=ros_args)
     try:
         with connect(args.url, open_timeout=3, max_size=4 * 1024 * 1024) as socket:
-            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace, args.ground_truth)
+            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace, args.ground_truth, learning=args.learning)
             try:
                 rclpy.spin(adapter)
             finally:

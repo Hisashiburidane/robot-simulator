@@ -1,4 +1,4 @@
-// Design contract for the planned ROS learning view. No connection is opened by this module.
+// Learning catalog, terminal protocol and shared command formatting.
 export interface DeviceEndpoint {
   name: string
   kind: 'topic' | 'service' | 'action' | 'parameter'
@@ -12,7 +12,7 @@ export interface FeedbackBinding {
   source: 'ros2' | 'virtual'
   topic: string
   field_path: string[]
-  view: 'number' | 'color' | 'image' | 'trajectory' | 'scan' | 'objects'
+  view: 'number' | 'color' | 'image' | 'trajectory' | 'scan' | 'objects' | 'text'
   label: string
   unit: string | null
 }
@@ -45,11 +45,9 @@ export type TerminalEvent =
   | { op: 'started'; id: string; argv: string[] }
   | { op: 'output'; id: string; stream: 'stdout' | 'stderr'; text: string }
   | { op: 'exit'; id: string; code: number; reason: 'completed' | 'interrupted' | 'failed' }
-  | { op: 'error'; id: string; message: string }
+  | { op: 'error'; id: string | null; message: string }
 
-// TODO(L6-05): Render the catalog, live device feedback and one editable command history.
-// TODO(L6-06): Add patrol, lidar and recognition scenes over the same device/command interfaces.
-export interface LearningWorkbench {
-  execute(command: string): void
-  interrupt(id: string): void
+export function commandText(argv: string[]) {
+  return argv.map((arg) => /^[A-Za-z0-9_./-]+$/.test(arg)
+    ? arg : "'" + arg.replaceAll("'", "'\\''") + "'").join(' ')
 }

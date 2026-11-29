@@ -59,3 +59,9 @@ COPY --from=ros-sources /workspace /workspace
 COPY scripts/rviz-integration-container.sh scripts/rviz_integration.py ./scripts/
 
 CMD ["bash", "scripts/rviz-integration-container.sh"]
+
+FROM ros-deps AS learning
+
+COPY --from=ros-sources /workspace /workspace
+COPY scripts/learning-container.sh ./scripts/
+CMD ["bash", "scripts/learning-container.sh"]

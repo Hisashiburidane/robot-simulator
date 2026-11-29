@@ -60,4 +60,9 @@ export type PuppyState = {
   mapping: 'scan_match' | 'known_map' | 'external' | 'off'
 }
 export const stationary: Planar = { x: 0, y: 0, yaw: 0 }
-export const bridgeUrl = import.meta.env.VITE_BRIDGE_URL ?? 'ws://127.0.0.1:9090'
+export const learningMode = import.meta.env.VITE_LEARNING_MODE === 'true'
+export function learningSocket(path: string) {
+  return new URL(path, window.location.origin.replace(/^http/, 'ws')).href
+}
+export const bridgeUrl = learningMode ? learningSocket('/rosbridge')
+  : import.meta.env.VITE_BRIDGE_URL ?? 'ws://127.0.0.1:9090'

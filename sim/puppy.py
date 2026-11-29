@@ -70,11 +70,15 @@ COURSE_TOPICS = {
     "/sim/vision": "puppypi_lab/msg/Detections",
     "/sim/speech": STRING,
     "/sim/temperature": "sensor_msgs/msg/Temperature",
+    "/sim/humidity": "sensor_msgs/msg/RelativeHumidity",
+    "/sim/led/color": "std_msgs/msg/ColorRGBA",
+    "/sim/environment/set_temperature": "std_msgs/msg/Float64",
+    "/sim/environment/set_humidity": "std_msgs/msg/Float64",
 }
 COURSE_WRITES = {
     "/puppy_control/pose", "/puppy_control/gait", "/puppy_control/velocity", "/ros_robot_controller/set_buzzer",
     "/tts_node/tts_text", "/agent_process/result", "/sim/voice", "/sim/gesture", "/sim/torch",
-    "/goal_pose", "/initialpose",
+    "/goal_pose", "/initialpose", "/sim/environment/set_temperature", "/sim/environment/set_humidity",
 }
 COURSE_SERVICES = {
     "/puppy_control/go_home": TRIGGER,
@@ -143,7 +147,6 @@ def pose_values(args):
     return {key: bounded(args[key], *limits, key) for key, limits in POSE_LIMITS.items() if key in args}
 
 
-# TODO(L6-03): Publish humidity and LED feedback and bind the environment controls to shared device state.
 class PuppyPi:
     def __init__(self, simulator):
         self.sim = simulator
@@ -182,6 +185,7 @@ class PuppyPi:
         self.buzzer = {}
         self.wakeup = True
         self.temperature = 23.5
+        self.humidity = 0.5
         self.thresholds = {}
         self.gesture = ""
         self.arm_angles = [0.0, 0.06, 1.15, 0.0]
@@ -326,8 +330,10 @@ class PuppyPi:
             ball.y = clamp(ball.y + sin(robot.yaw) * 1.4, -4.5, 4.5)
 
     def fixture(self, args):
-        if "temperature" in args:
-            self.temperature = bounded(args["temperature"], -60.0, 120.0, "temperature")
+        if ("temperature" in args or "humidity" in args) and "id" not in args:
+            temperature = bounded(args.get("temperature", self.temperature), -60.0, 120.0, "temperature")
+            humidity = bounded(args.get("humidity", self.humidity), 0.0, 1.0, "humidity")
+            self.temperature, self.humidity = temperature, humidity
             return
         if "touch" in args:
             self.touch = flag(args, "touch")
@@ -437,6 +443,10 @@ class PuppyPi:
             self.speak(msg.get("data"), topic == "/sim/voice")
         elif topic == "/sim/gesture":
             self.gesture = text(msg.get("data"), "gesture", 32)
+        elif topic == "/sim/environment/set_temperature":
+            self.fixture({"temperature": msg.get("data")})
+        elif topic == "/sim/environment/set_humidity":
+            self.fixture({"humidity": msg.get("data")})
         elif topic == "/sim/torch":
             enabled = flag(msg)
             self.led = [255] * 3 if enabled else [0] * 3
@@ -713,6 +723,8 @@ class PuppyPi:
                 "min_range": 0.02, "max_range": 4.0, "range": front,
             },
             "/touch": {"data": self.touch or self.sim.collision},
+            "/sim/humidity": {"header": header(stamp, "base_link"), "relative_humidity": self.humidity, "variance": 0.0},
+            "/sim/led/color": dict(zip("rgba", [channel / 255 for channel in self.led] + [1.0])),
             "/sim/temperature": {"header": header(stamp, "base_link"), "temperature": self.temperature, "variance": 0.0},
             "/sim/ground_truth": {"header": header(stamp, "world"), "child_frame_id": "base_link",
                                    "pose": {"pose": truth, "covariance": [0.0] * 36},

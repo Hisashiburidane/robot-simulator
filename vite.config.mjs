@@ -1,6 +1,13 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  server: process.env.LEARNING_TERMINAL_PROXY ? {
+    allowedHosts: ['learning-web'],
+    proxy: {
+      '/learn': { target: process.env.LEARNING_TERMINAL_PROXY, ws: true },
+      '/rosbridge': { target: process.env.LEARNING_ROSBRIDGE_PROXY, ws: true },
+    },
+  } : undefined,
   build: {
     rollupOptions: {
       output: {
