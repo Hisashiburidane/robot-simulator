@@ -21,6 +21,23 @@ class GaitJointControllerTests(unittest.TestCase):
         self.assertEqual(controller.last_feedback, targets)
 
 
+class SensorConfigurationTests(unittest.TestCase):
+    def test_sensor_error_profile_rejects_invalid_values(self):
+        with self.assertRaises(ValueError):
+            SensorErrorProfile(lidar_dropout_probability=1.1)
+        with self.assertRaises(ValueError):
+            SensorErrorProfile(imu_gyro_std_rad_s=-0.1)
+
+    def test_static_tf_export_has_expected_frames_and_normalized_camera_rotation(self):
+        suite = PyBulletDeviceSuite(seed=29)
+        frames = suite.static_transforms()["transforms"]
+        self.assertEqual({item["child_frame_id"] for item in frames},
+            {"laser", "imu_link", "ultrasonic_link", "camera_optical_frame"})
+        camera_q = frames[-1]["transform"]["rotation"]
+        norm = sum(camera_q[axis] ** 2 for axis in ("x", "y", "z", "w"))
+        self.assertAlmostEqual(norm, 1.0)
+
+
 @unittest.skipUnless(importlib.util.find_spec("pybullet"), "install the optional physics extra")
 class PyBulletBackendTests(unittest.TestCase):
     def test_four_leg_runtime_connects_command_controller_and_joint_feedback(self):
@@ -72,11 +89,20 @@ class PyBulletBackendTests(unittest.TestCase):
             dropout = PyBulletLidar(rays=8, errors=SensorErrorProfile(lidar_dropout_probability=1.0))
             self.assertTrue(all(math.isinf(value) for value in dropout.sample(physics)))
 
-    def test_sensor_error_profile_rejects_invalid_values(self):
-        with self.assertRaises(ValueError):
-            SensorErrorProfile(lidar_dropout_probability=1.1)
-        with self.assertRaises(ValueError):
-            SensorErrorProfile(imu_gyro_std_rad_s=-0.1)
+    def test_static_tf_export_and_random_walk_are_repeatable(self):
+        profile = SensorErrorProfile(imu_gyro_bias_walk_rad_s_sqrt_s=0.3,
+            imu_acceleration_bias_walk_m_s2_sqrt_s=0.7, ultrasonic_bias_walk_m_sqrt_s=0.1)
+        first = PyBulletDeviceSuite(seed=29, errors=profile)
+        second = PyBulletDeviceSuite(seed=29, errors=profile)
+        self.assertEqual(first.static_transforms(), second.static_transforms())
+        with PyBulletBackend(gravity=0) as physics:
+            a1 = first.sample(20_000_000, physics, camera=False)["/imu/data"]["angular_velocity"]
+            b1 = second.sample(20_000_000, physics, camera=False)["/imu/data"]["angular_velocity"]
+            a2 = first.sample(40_000_000, physics, camera=False)["/imu/data"]["angular_velocity"]
+            b2 = second.sample(40_000_000, physics, camera=False)["/imu/data"]["angular_velocity"]
+            self.assertEqual(a1, b1)
+            self.assertEqual(a2, b2)
+            self.assertNotEqual(a1, a2)
 
     def test_sensor_mount_changes_ultrasonic_ray_and_invalid_mounts_are_rejected(self):
         with PyBulletBackend() as physics:
@@ -93,6 +119,73 @@ class PyBulletBackendTests(unittest.TestCase):
             self.assertAlmostEqual(mounted, 0.9, delta=0.03)
         with self.assertRaises(ValueError):
             SensorMount((0.0, 0.0), (0.0, 0.0, 0.0))
+
+    def test_camera_noise_is_repeatable_and_scene_geometry_occludes_view(self):
+        with PyBulletBackend(gravity=0) as physics:
+            clean_suite = PyBulletDeviceSuite(width=48, height=40, seed=17)
+            clear = base64.b64decode(clean_suite.sample(20_000_000, physics)["/image_raw"]["data"])
+            noisy_a = PyBulletDeviceSuite(width=48, height=40, seed=17,
+                errors=SensorErrorProfile(camera_pixel_std=9))
+            noisy_b = PyBulletDeviceSuite(width=48, height=40, seed=17,
+                errors=SensorErrorProfile(camera_pixel_std=9))
+            first = noisy_a.sample(20_000_000, physics)["/image_raw"]["data"]
+            second = noisy_b.sample(20_000_000, physics)["/image_raw"]["data"]
+            self.assertEqual(first, second)
+            self.assertNotEqual(base64.b64decode(first), clear)
+            before_occlusion = base64.b64decode(clean_suite.sample(40_000_000, physics)["/image_raw"]["data"])
+            bullet = physics.bullet
+            collision = bullet.createCollisionShape(bullet.GEOM_BOX, halfExtents=(0.12, 0.18, 0.18),
+                physicsClientId=physics.client)
+            visual = bullet.createVisualShape(bullet.GEOM_BOX, halfExtents=(0.12, 0.18, 0.18),
+                rgbaColor=(0.9, 0.1, 0.1, 1), physicsClientId=physics.client)
+            bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=collision,
+                baseVisualShapeIndex=visual, basePosition=(1.0, 0, 0.79), physicsClientId=physics.client)
+            after_occlusion = base64.b64decode(clean_suite.sample(60_000_000, physics)["/image_raw"]["data"])
+            self.assertNotEqual(before_occlusion, after_occlusion)
+
+    def test_touch_bumper_and_arm_gripper_contact_grasp_and_release(self):
+        with PyBulletBackend(gravity=0) as physics:
+            for _ in range(3):
+                physics.step({}, 0.02)
+            self.assertFalse(physics.touch_active(), "feet on the ground must not trigger the bumper")
+            bullet = physics.bullet
+            wall_shape = bullet.createCollisionShape(bullet.GEOM_BOX,
+                halfExtents=(0.02, 0.3, 0.2), physicsClientId=physics.client)
+            wall = bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=wall_shape,
+                basePosition=(0.18, 0, 0.3), physicsClientId=physics.client)
+            for _ in range(3):
+                physics.step({}, 0.02)
+            self.assertTrue(physics.touch_active())
+            bullet.removeBody(wall, physicsClientId=physics.client)
+            targets = physics.arm_target(0.38, 0.04, 0.0)
+            self.assertEqual(set(targets), {"arm_base_joint", "arm_shoulder_joint", "arm_elbow_joint"})
+            for _ in range(100):
+                physics.step(targets, 0.02)
+            arm_state = physics.ground_truth()["arm_joints"]
+            for name, target in targets.items():
+                self.assertAlmostEqual(arm_state[name][0], target, delta=0.08)
+            grip_link = bullet.getLinkState(physics.robot_id, physics.gripper_base_index,
+                computeForwardKinematics=True, physicsClientId=physics.client)
+            payload_position = bullet.multiplyTransforms(grip_link[4], grip_link[5],
+                (0.07, 0, 0), (0, 0, 0, 1))[0]
+            payload = physics.create_payload(tuple(payload_position), size=0.04)
+            physics.set_gripper_opening(0.004)
+            for _ in range(80):
+                physics.step(targets, 0.02)
+            self.assertEqual(physics.grasped_body, payload)
+            held_before = bullet.getBasePositionAndOrientation(payload,
+                physicsClientId=physics.client)[0]
+            moved = {**targets, "arm_base_joint": targets["arm_base_joint"] - 0.2}
+            for _ in range(80):
+                physics.step(moved, 0.02)
+            held_after = bullet.getBasePositionAndOrientation(payload,
+                physicsClientId=physics.client)[0]
+            self.assertGreater(math.dist(held_before, held_after), 0.03)
+            physics.set_gripper_opening(0.074)
+            physics.step(moved, 0.02)
+            self.assertIsNone(physics.grasped_body)
+            with self.assertRaises(ValueError):
+                physics.arm_target(1.0, 0.0, 0.0)
 
     def test_stairs_and_slope_courses_build(self):
         for terrain in ("stairs", "slope"):

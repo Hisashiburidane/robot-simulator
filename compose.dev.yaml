@@ -27,3 +27,14 @@ services:
       - ./sim:/workspace/sim:ro
       - ./examples:/workspace/examples:ro
       - ./validation:/workspace/validation:ro
+
+  physics-test:
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./sim:/workspace/sim:ro
+      - ./models:/workspace/models:ro
+      - ./tests:/workspace/tests:ro
+      - ./examples:/workspace/examples:ro
+      - ./validation:/workspace/validation:ro
+      - ./scripts:/workspace/scripts:ro
