@@ -90,14 +90,15 @@ class WireContract(unittest.TestCase):
         from websockets.exceptions import ConnectionClosedError
 
         payload = "x" * (1024 * 1024)
-        with connect(URL, open_timeout=3) as observer, connect(URL, open_timeout=3) as publisher:
-            observer.send(json.dumps({"op": "subscribe", "topic": "/experiment/large"}))
+        with connect(URL, open_timeout=3, max_size=4 * 1024 * 1024) as observer, connect(URL, open_timeout=3) as publisher:
+            observer.send(json.dumps({"op": "subscribe", "topic": "/experiment/large", "type": "std_msgs/msg/String"}))
             observer.send(json.dumps({
                 "op": "call_service", "service": "/rosapi/subscribers",
                 "args": {"topic": "/experiment/large"}, "id": "ready",
             }))
-            while json.loads(observer.recv(timeout=3)).get("id") != "ready":
-                pass
+            discovery = json.loads(observer.recv(timeout=3))
+            self.assertEqual(discovery.get("id"), "ready")
+            self.assertTrue(discovery["values"]["subscribers"])
             publisher.send(json.dumps({
                 "op": "advertise", "topic": "/experiment/large", "type": "std_msgs/msg/String",
             }))

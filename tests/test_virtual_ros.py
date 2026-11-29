@@ -104,7 +104,8 @@ class VirtualRosTests(unittest.TestCase):
 
     def test_manual_velocity_preempts_navigation_goal(self):
         self.send(op="send_action_goal", action="/navigate_to_pose", id="nav",
-                  args={"pose": {"position": {"x": 1.0, "y": 0.0}}})
+                  args={"pose": {"position": {"x": 0.0, "y": -1.0}}})
+        self.assertIsNotNone(self.bridge.puppy.nav)
         self.send(op="publish", topic="/cmd_vel", msg={"linear": {"x": 0.4}})
         result = next(item for item in self.events if item.get("op") == "action_result")
         self.assertEqual(result["status"], 5)

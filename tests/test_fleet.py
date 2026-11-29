@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from sim.engine import Planar
+from sim.engine import BASE_COLLISION_RADIUS, Planar
 from sim.fleet import FleetRuntime, RobotSpawn
 
 
@@ -60,10 +60,14 @@ class FleetRuntimeTests(unittest.TestCase):
         left, right = fleet.robots["alpha"][0], fleet.robots["beta"][0]
         self.assertTrue(left.collision or right.collision)
         self.assertGreaterEqual(right.truth.x - left.truth.x, 1.2)
-        scans = [json.loads(raw)["msg"]["ranges"] for values in outputs.values()
-                 for raw in values if json.loads(raw).get("topic", "").endswith("/scan")]
-        self.assertTrue(scans)
-        self.assertLess(min(value for scan in scans for value in scan if value is not None), 0.5)
+        expected_range = right.truth.x - left.truth.x - BASE_COLLISION_RADIUS
+        for name in ("alpha", "beta"):
+            scans = [packet["msg"]["ranges"] for raw in outputs[name]
+                     if (packet := json.loads(raw)).get("topic") == f"/{name}/scan"]
+            self.assertTrue(scans)
+            # Both robots face +x. Check the ray pointing at the other robot's near face.
+            ray = len(scans[-1]) // 2 if name == "alpha" else 0
+            self.assertAlmostEqual(scans[-1][ray], expected_range, places=3)
 
     def test_rejects_duplicate_or_invalid_namespaces(self):
         fleet = FleetRuntime()

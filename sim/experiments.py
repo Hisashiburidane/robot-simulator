@@ -219,24 +219,21 @@ class FaultInjector:
     def active(self, fault, tick):
         return tick >= fault.start_tick and (fault.end_tick is None or tick < fault.end_tick)
 
-    def emit(self, tick, topic, message):
+    def emit(self, tick, topic, message, *, scan_sampled=False):
         """Return a transformed packet or None; delayed output is queued."""
-        current = deepcopy(message)
+        if topic == "/scan" and not scan_sampled:
+            current = self.sample_scan(tick, message)
+        else:
+            current = deepcopy(message)
+        if topic == "/scan" and not self.scan_delivery[tick]:
+            return None
         for fault in self.faults:
             tf_odometry = topic == "/tf" and fault.topic == "/odom" and fault.kind == "odom_error"
             if (fault.topic != topic and not tf_odometry) or not self.active(fault, tick):
                 continue
             settings = fault.settings
-            if topic == "/scan" and fault.kind in ("noise", "range", "resolution", "occlusion"):
-                continue  # Applied before internal mapping consumes the scan.
-            if topic == "/scan" and fault.kind in ("dropout", "disconnect"):
-                if tick in self.scan_delivery:
-                    if self.scan_delivery[tick] is False:
-                        return None
-                    continue
-                if fault.kind == "disconnect" or self.random.random() < settings.get("probability", 0):
-                    return None
-                continue
+            if topic == "/scan" and fault.kind in ("noise", "range", "resolution", "occlusion", "dropout", "disconnect"):
+                continue  # sample_scan handles these before mapping and delivery.
             if fault.kind == "disconnect":
                 return None
             if fault.kind == "dropout" and self.random.random() < settings["probability"]:
@@ -251,22 +248,6 @@ class FaultInjector:
                     return None
             if fault.kind == "timestamp_offset":
                 self._shift_stamps(current, settings["offset_ns"])
-            elif fault.kind == "noise" and topic == "/scan":
-                current["ranges"] = [None if value is None else max(current["range_min"],
-                    min(current["range_max"], value + self.random.gauss(0, settings["stddev"])))
-                    for value in current["ranges"]]
-            elif fault.kind == "range" and topic == "/scan":
-                current["range_max"] = max(current["range_min"], settings["range_max"])
-                current["ranges"] = [None if value is None else min(value, current["range_max"])
-                                      for value in current["ranges"]]
-            elif fault.kind == "resolution" and topic == "/scan":
-                stride = settings["stride"]
-                current["ranges"] = current["ranges"][::stride]
-                current["angle_increment"] *= stride
-                current["angle_max"] = current["angle_min"] + (len(current["ranges"]) - 1) * current["angle_increment"]
-            elif fault.kind == "occlusion" and topic == "/scan":
-                current["ranges"] = [None if settings["angle_min"] <= current["angle_min"] + index * current["angle_increment"] <= settings["angle_max"] else value
-                                      for index, value in enumerate(current["ranges"])]
             elif fault.kind == "odom_error" and topic == "/odom":
                 pose = current["pose"]["pose"]["position"]
                 twist = current["twist"]["twist"]["linear"]
@@ -381,7 +362,7 @@ class ExperimentRunner:
         original_emit = bridge.emit
 
         def fault_emit(topic, payload):
-            altered = faults.emit(current_tick, topic, payload)
+            altered = faults.emit(current_tick, topic, payload, scan_sampled=topic == "/scan")
             if altered is not None:
                 original_emit(topic, altered)
 
