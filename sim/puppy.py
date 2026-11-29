@@ -143,6 +143,7 @@ def pose_values(args):
     return {key: bounded(args[key], *limits, key) for key, limits in POSE_LIMITS.items() if key in args}
 
 
+# TODO(L6-03): Publish humidity and LED feedback and bind the environment controls to shared device state.
 class PuppyPi:
     def __init__(self, simulator):
         self.sim = simulator

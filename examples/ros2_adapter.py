@@ -161,6 +161,7 @@ class SimulatorAdapter(Node):
             publisher.publish(msg)
 
 
+# TODO(L6-01): Run this adapter persistently against the same simulator as the browser.
 # TODO(L3-01): Confirm package/topic compatibility against the connected PuppyPi firmware.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

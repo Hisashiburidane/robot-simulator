@@ -1,8 +1,8 @@
 # PuppyPi Lab
 
-在 3D 场景里使用虚拟 PuppyPi，练习 ROS 话题、服务、动作、视觉、建图和导航。独立的 Python 进程模拟机器人及其传感器，并提供 rosbridge WebSocket 接口。网页、Python 脚本和其他 rosbridge 客户端可以同时连接。
+在 Mac 上用一台虚拟机器人学习 ROS。先练习发现接口、手写命令、读取设备和观察反馈，再进入巡航、视觉、建图和导航。独立的 Python 进程模拟机器人及其传感器，并提供 rosbridge WebSocket 接口。网页、Python 脚本和其他 rosbridge 客户端可以同时连接。
 
-开发顺序和验收条件见 [ROS 仿真器工程路线图](#ros-仿真器工程路线图)。
+当前网页提供虚拟 ROS 图、JSON 消息表单和 PuppyPi 设备控制，项目另有原生 ROS 2 Humble 适配器。计划中的学习首页将把设备按钮、可编辑的 ROS 2 命令和执行记录放在一起。目标与接口见 [学习工作台实施说明](docs/learning-workbench.md)，进度见 [工程路线图](docs/roadmap.md)。
 
 ## 容器启动
 
@@ -126,7 +126,7 @@ bash puppypi_hardware_inventory.sh > puppypi-hardware-inventory.txt
 
 ## ROS 仿真器工程路线图
 
-在[工程路线图](docs/roadmap.md)查看 L0–L5 的工作清单、验收条件和代码入口。每项待办在代码里有同编号的 TODO。
+在[工程路线图](docs/roadmap.md)查看 L0–L6 的工作清单、验收条件和代码入口。每项待办在代码里有同编号的 TODO。
 
 容器测试会依 `validation/container.json` 执行前端构建、Python/rosbridge 契约套件和路线图校验，并把命令、代码版本、种子、stdout/stderr 与汇总写入 `runs/validation/`。
 
