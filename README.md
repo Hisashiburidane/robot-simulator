@@ -25,6 +25,25 @@ ros2 topic echo --once /puppypi/sim/temperature
 docker compose run --build --rm learning-test
 ```
 
+### 本地迭代，无需重建镜像
+
+开发学习工作台时，用同一套基础镜像启动源码挂载模式。如果已有学习容器，首次切换会重建容器以加载挂载配置，并重置仿真状态。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d learning-web
+```
+
+- 改 `src/` 下的前端代码或样式，Vite 会更新浏览器页面。
+- 改模拟器的运动、传感器或虚拟接口，用 `docker compose -f compose.yaml -f compose.dev.yaml restart simulator`。机器人状态会重置，网页和学习适配器会自动重连。
+- 改学习命令、设备目录或原生 ROS 2 适配器，用 `docker compose -f compose.yaml -f compose.dev.yaml restart learning`。正在执行的命令会中断，模拟器继续运行。改动同时影响两个服务时，可以在 `restart` 后同时列出 `simulator learning`。
+- 改依赖清单、锁文件或 Dockerfile 时，再给启动命令加 `--build`。改 Compose 的环境变量、挂载或端口时，重新运行 `up -d` 应用配置。
+
+如果学习测试的镜像已构建，可以复用正在运行的服务，直接跑当前源码的测试。该用例会重置仿真并运行课程操作。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps learning-test
+```
+
 ## 启动独立仿真工作台
 
 需要 Docker Engine 和 Docker Compose。独立 `simulator` 服务使用 Python 和 uv 锁定依赖。网页开发及前端构建另用 Node 22 和 pnpm 12.23.0。
@@ -33,7 +52,7 @@ docker compose run --build --rm learning-test
 docker compose up --build dev
 ```
 
-打开 [机器人实验台](http://127.0.0.1:5173)。源码目录挂载进容器，前端和 Python 后端会随代码变化重载。
+打开 [机器人实验台](http://127.0.0.1:5173)。源码目录挂载进容器。改前端后浏览器会更新。改 Python 后执行 `docker compose restart dev`。
 
 运行容器内的前端构建、Python 单元/集成测试、WebSocket 线协议测试和路线图一致性检查：
 

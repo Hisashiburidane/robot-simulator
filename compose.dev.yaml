@@ -1,0 +1,29 @@
+services:
+  simulator:
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./sim:/workspace/sim:ro
+
+  learning:
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./sim:/workspace/sim:ro
+      - ./examples:/workspace/examples:ro
+      - ./scripts:/workspace/scripts:ro
+
+  learning-web:
+    volumes:
+      - ./src:/workspace/src:ro
+      - ./index.html:/workspace/index.html:ro
+      - ./vite.config.mjs:/workspace/vite.config.mjs:ro
+      - ./tsconfig.json:/workspace/tsconfig.json:ro
+
+  learning-test:
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./sim:/workspace/sim:ro
+      - ./examples:/workspace/examples:ro
+      - ./validation:/workspace/validation:ro
