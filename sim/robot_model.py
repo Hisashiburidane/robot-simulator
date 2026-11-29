@@ -2,7 +2,7 @@
 
 import base64
 from dataclasses import dataclass
-from math import cos, isfinite, pi, sin, tan
+from math import acos, atan2, ceil, cos, isfinite, pi, sin, tan
 from pathlib import Path
 from typing import Mapping
 
@@ -45,8 +45,8 @@ class PyBulletBackend:
         b.resetSimulation(physicsClientId=client)
         b.setAdditionalSearchPath(self.data_path, physicsClientId=client)
         b.setGravity(0, 0, self.gravity, physicsClientId=client)
-        b.setTimeStep(self.time_step, physicsClientId=client)
-        b.setPhysicsEngineParameter(fixedTimeStep=self.time_step, numSolverIterations=80, physicsClientId=client)
+        self._set_time_step(self.time_step)
+        b.setPhysicsEngineParameter(numSolverIterations=80, physicsClientId=client)
         b.loadURDF("plane.urdf", physicsClientId=client)
         self._add_terrain()
         pose = b.getQuaternionFromEuler((0, 0, initial_pose.yaw))
@@ -81,10 +81,14 @@ class PyBulletBackend:
             return
         raise ValueError("terrain must be flat, slope, or stairs")
 
+    def _set_time_step(self, seconds: float) -> None:
+        self.time_step = seconds
+        self.bullet.setPhysicsEngineParameter(fixedTimeStep=seconds, numSubSteps=ceil(seconds * 240),
+                                              physicsClientId=self.client)
+
     def step(self, joint_targets_rad: Mapping[str, float], step_seconds: float | None = None) -> None:
         if step_seconds is not None and abs(step_seconds - self.time_step) > 1e-9:
-            self.time_step = step_seconds
-            self.bullet.setTimeStep(step_seconds, physicsClientId=self.client)
+            self._set_time_step(step_seconds)
         for name, index in self.joint_indices.items():
             target = float(joint_targets_rad.get(name, 0.0))
             self.bullet.setJointMotorControl2(self.robot_id, index, self.bullet.POSITION_CONTROL,
@@ -133,28 +137,41 @@ class PyBulletBackend:
 
 
 class GaitJointController:
-    """Simple velocity-to-joint gait for exercising actuator plumbing, not calibrated gait."""
+    """Diagonal trot with sagittal foot trajectories for the two-joint model."""
 
     # TODO(L4-02): Calibrate timing, stride and loading against PuppyPi servo recordings.
 
-    def __init__(self, *, stride: float = 0.32, lift: float = 0.28, frequency_hz: float = 1.5):
+    def __init__(self, *, stride: float = 0.32, lift: float = 0.28, frequency_hz: float = 2.0):
         if stride <= 0 or lift < 0 or frequency_hz <= 0:
             raise ValueError("stride/frequency must be positive and lift non-negative")
         self.stride, self.lift, self.frequency_hz = stride, lift, frequency_hz
         self.phase = 0.0
 
     def targets(self, velocity: Planar, step_seconds: float) -> Mapping[str, float]:
-        self.phase = (self.phase + 2 * pi * self.frequency_hz * step_seconds) % (2 * pi)
+        if velocity.x or velocity.yaw:
+            self.phase = (self.phase + 2 * pi * self.frequency_hz * step_seconds) % (2 * pi)
+        else:
+            self.phase = 0.0
         targets = {}
         for leg, offset in zip(LEGS, (0, pi, pi, 0)):
             phase = self.phase + offset
-            swing = sin(phase)
+            # The hips sit 0.08 m either side of the base. The model has no lateral joint.
             side = 1 if leg.endswith("l") else -1
-            hip = max(-0.9, min(0.9, -velocity.x * self.stride * swing
-                                - velocity.y * 0.18 + side * velocity.yaw * 0.12))
-            knee = max(-1.8, min(0.4, -0.8 + self.lift * max(0, cos(phase))))
-            targets[f"{leg}_hip"] = hip
-            targets[f"{leg}_knee"] = knee
+            # Flat-ground skid steering needs extra differential travel because the
+            # fore and hind feet also resist lateral motion during a turn.
+            speed = velocity.x - side * 0.08 * 4.0 * velocity.yaw
+            amplitude = max(-0.035, min(0.035, speed * self.stride / self.frequency_hz))
+            x = amplitude * sin(phase)
+            clearance = min(0.025, self.lift * abs(amplitude) * 3)
+            down = 0.20 - clearance * max(0, cos(phase)) ** 2
+
+            # Sagittal inverse kinematics for the URDF's 0.10 and 0.12 m links.
+            upper, lower = 0.10, 0.12
+            cosine = (x**2 + down**2 - upper**2 - lower**2) / (2 * upper * lower)
+            knee = -acos(max(-1.0, min(1.0, cosine)))
+            hip = atan2(-x, down) - atan2(lower * sin(knee), upper + lower * cos(knee))
+            targets[f"{leg}_hip"] = max(-0.9, min(0.9, hip))
+            targets[f"{leg}_knee"] = max(-1.8, min(0.4, knee))
         return targets
 
     def observe(self, positions_rad: Mapping[str, float], stamp_ns: int) -> None:

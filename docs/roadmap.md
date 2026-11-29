@@ -75,7 +75,7 @@ uv run python -m sim --steps 100
 - [x] **L4-01** 建立 PuppyPi 四足 URDF，包含关节限位、惯量、独立碰撞形状和传感器接口；接入物理引擎并提供坡面、台阶和接触状态。 [Hiwonder 仿真课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/22.ROS2_Simulation_Course.html) [代码入口](../sim/robot_model.py) · [URDF](../models/puppypi/puppypi.urdf)
   `docker compose run --build --rm physics-test` 已在 ARM64 上通过。PyBullet 3.2.7 DIRECT 模式验证了 8 关节目标与反馈、碰撞接触、雷达、IMU、超声波与 RGB 图像。射线测得四级台阶高度为 0.06、0.12、0.18 和 0.24 米，坡面两点高差约 0.37 米。测试报告与指标见 `runs/physics-validation/`。 [容器用例](../validation/physics.json)
 - [ ] **L4-02** 把舵机和关节接口接到运动控制，用真机数据校准步态、延迟、转弯、打滑、承重和姿态限制。在需要时使用 `ros2_control` 的硬件接口。 [ros2_control 硬件组件](https://control.ros.org/jazzy/doc/ros2_control/hardware_interface/doc/hardware_components_userdoc.html) [代码入口](../sim/robot_model.py)
-  `FourLegRuntime` 已接通速度、关节目标和反馈。固定步进测量中，0.20 m/s 前进指令的实际平均前进约 0.018 m/s，侧滑约 0.20 m/s。模型出现翻倒，0.50 rad/s 转向指令的实际平均角速度约 0.032 rad/s。待改进步态并用真机数据校准。 [步态与地形测量](../examples/physics_validation.py)
+  `FourLegRuntime` 已接通速度、关节目标和反馈。PyBullet 在平地用双关节逆运动学驱动对角步态。六个各 10 秒的回归工况覆盖站立、前进、后退、左右转向和行进中停车。站立最大漂移 0.23 毫米，指令 ±0.20 m/s 时前进和后退实测分别为 0.214 和 −0.219 m/s。停车后的最大位移为 2.3 厘米。指令 ±0.50 rad/s 时左右转实测为 0.261 和 −0.278 rad/s，转弯时机身离起点最远约 0.48 米。两关节腿仅支持纵向摆动。下一步用真机记录核对舵机响应和打滑，并校准负载及姿态限制。 [步态与地形测量](../examples/physics_validation.py)
 - [ ] **L4-03** 提升选装设备的保真度。完善机械臂和夹爪的工作空间、接触与抓取。完善雷达、相机、IMU、超声波与触摸的真实输出，处理遮挡、安装变化、传感器漂移和环境干扰。 [代码入口](../sim/robot_model.py)
 - [ ] **L4-04** 补全真机迁移所需的附件与课程接口。包括动作文件、LED、点阵、蜂鸣器和语音模块，以及可选的视觉模型、手势识别和 ASR/TTS 适配。用支持的硬件和固件版本标注实测兼容性。 [代码入口](../sim/robot_model.py)
 

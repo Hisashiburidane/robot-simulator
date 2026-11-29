@@ -155,7 +155,7 @@ sh examples/record_rosbag2.sh runs/native-baseline
 docker compose --profile physics run --build --rm physics-test
 ```
 
-报告写到 `runs/physics-validation/`。测试包含关节反馈、碰撞接触、雷达、IMU、超声波和 RGB 图像。`metrics.json` 记录射线测得的台阶与坡面高度，以及空闲、前进和转向时的实际速度、侧滑、姿态和关节跟踪误差。ARM64 容器实测中，前进指令为 0.20 m/s 时，模型平均仅前进约 0.018 m/s，且出现明显侧滑和翻倒。
+报告写到 `runs/physics-validation/`。测试包含关节反馈、碰撞接触、雷达、IMU、超声波和 RGB 图像。`metrics.json` 记录射线测得的台阶与坡面高度，以及站立、前进、后退、左右转向和停车各 10 秒的实测结果。测试按位移、速度、倾斜和足端接触时间占比判定通过或失败。最新平地基准和待校准项目见 [路线图 L4-02](docs/roadmap.md#l4-机器人模型与硬件)。
 
 可在本机通过 `uv sync --extra physics` 安装。macOS/ARM 使用锁定的源码包，Docker 的 physics 目标预装 C/C++ 编译工具。连杆尺寸、惯量、接触参数和步态仍待真机校准。
 
