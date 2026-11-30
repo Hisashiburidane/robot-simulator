@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { MechEffects } from './protocol'
 
 export type LocalMechId = 'variable' | 'heavy'
 export type MechForm = 'robot' | 'hybrid' | 'fighter'
@@ -98,6 +99,28 @@ function buildVariable(model: THREE.Group, color: Skin) {
   shell(fuselage, color.glass, [[-0.095, -0.08], [0.125, -0.073], [0.3, 0], [0.125, 0.073], [-0.095, 0.08]], 0.052, 0, 0.115, 0)
   shell(fuselage, color.trim, [[0.35, -0.061], [0.59, -0.006], [0.64, 0], [0.59, 0.006], [0.35, 0.061]], 0.019, 0, 0.106, 0)
   const deck = head(model, color, 0.91)
+  const bay = mount(fuselage, -0.24, 0.134)
+  block(bay, color.frame, 0.26, 0.024, 0.20, 0, -0.006, 0)
+  block(bay, color.mechanism, 0.088, 0.04, 0.080, -0.04, 0.009, 0)
+  block(bay, color.light, 0.052, 0.022, 0.045, 0.065, 0.017, 0)
+  const doors = [-1, 1].map((side) => {
+    const hinge = mount(bay, 0, 0.033, side * 0.10)
+    hinge.name = side < 0 ? 'accessory-bay-left' : 'accessory-bay-right'
+    block(hinge, color.armor, 0.26, 0.032, 0.096, 0, 0.012, -side * 0.05)
+    block(hinge, color.trim, 0.22, 0.008, 0.016, 0, 0.031, -side * 0.067)
+    return { hinge, side }
+  })
+  const light = mount(fuselage, 0.59, 0.103)
+  ellipse(light, color.frame, 0.049, 0.056, 0, 0, 0)
+  ellipse(light, color.glass, 0.032, 0.012, 0.03, 0, 0)
+  const pulse = mount(light, 0.038)
+  pulse.name = 'accessory-light-pulse'
+  ellipse(pulse, color.light, 0.012, 0.48, 0.24, 0, 0, 0.018).castShadow = false
+  for (const x of [0.06, 0.17]) {
+    const halo = surface(pulse, new THREE.TorusGeometry(0.039, 0.004, 8, 24), color.light, x, 0, 0)
+    halo.rotation.y = halfTurn
+    halo.castShadow = false
+  }
 
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
@@ -119,13 +142,15 @@ function buildVariable(model: THREE.Group, color: Skin) {
     return { side, wing, leg, foot, forearm: arm(model, color, 0.88) }
   })
 
-  return (speed: number, gait: number, flight: number) => {
+  return (speed: number, gait: number, flight: number, effects?: MechEffects) => {
     const upright = 1 - flight
     const walker = 1 - Math.abs(flight * 2 - 1)
     const swinging = Math.min(speed, 0.95) * upright
     const grounded = upright - walker * 0.5
     fuselage.position.set(lerp(0, 0.025, flight), lerp(0.89, 0.31, flight) + walker * 0.075, 0)
     fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
+    for (const { hinge, side } of doors) hinge.rotation.x = side * (effects?.bay_opening ?? 0) * 1.37
+    pulse.visible = effects?.light_active ?? false
     deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
     deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
     for (const { side, wing, leg, foot, forearm } of limbs) {
@@ -207,10 +232,10 @@ export function createMech(id: LocalMechId, form: MechForm) {
   animate(0, 0, flight)
   return {
     model,
-    update(dt: number, speed: number, newForm: MechForm) {
+    update(dt: number, speed: number, newForm: MechForm, effects?: MechEffects) {
       gait += speed * dt * 12
       flight = THREE.MathUtils.damp(flight, flightTarget[newForm], 5.6, dt)
-      animate(speed, gait, flight)
+      animate(speed, gait, flight, effects)
     },
     dispose() {
       model.removeFromParent()

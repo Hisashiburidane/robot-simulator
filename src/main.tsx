@@ -119,7 +119,12 @@ function App() {
       {!sim.connected && !sim.replay && <Alert type="info" className="offline" showIcon message={<span>仿真器尚未连接。使用 <code>pnpm dev</code> 启动完整实验台。</span>} />}
       {sim.error && <Alert type="error" showIcon message={sim.error} />}
       {!sim.replay && learningMode && <div hidden={workspace !== 'learning'}>
-        <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready} visible={workspace === 'learning'} /></Panel>
+        <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready}
+          visible={workspace === 'learning'} mechPreview={<div className="viewport learning-mech-preview">
+            <Arena state={state} showScan={false} cameraReset={0} focusModel={0} closeUp
+              model="variable" mechForm="fighter" localYaw={0} puppy={sim.puppy} />
+            <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
+          </div>} /></Panel>
       </div>}
       {!sim.replay && <div hidden={workspace !== 'ros'} className="ros-workspace">
         <Panel icon="lab" title="ROS 接口与消息"><RosConsole /></Panel>

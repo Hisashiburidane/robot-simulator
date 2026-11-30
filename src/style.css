@@ -144,6 +144,7 @@ a.model-status:hover { color: var(--accent); }
 .learning-scenes > span, .learning-grid small { color: var(--text-muted); font-size: 12px; }
 .learning-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; padding: 16px; align-items: start; }
 .learning-devices, .learning-operation, .learning-feedback { display: grid; gap: 8px; min-width: 0; }
+.learning-mech-preview { height: 260px; min-height: 0; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
 .learning-operation, .learning-feedback { border: 1px solid var(--border); border-radius: 5px; padding: 10px 12px; }
 .learning-operation code, .learning-feedback code { overflow-wrap: anywhere; }
 .learning-operation > code { color: var(--mint); font-size: 12px; }

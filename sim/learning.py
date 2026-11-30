@@ -42,7 +42,7 @@ class FeedbackBinding(TypedDict):
     topic: str
     # Path into the received message, e.g. ["temperature"]. Empty means the whole message.
     field_path: list[str]
-    view: Literal["number", "color", "matrix", "image", "trajectory", "scan", "objects", "detections", "text"]
+    view: Literal["number", "switch", "color", "matrix", "image", "trajectory", "scan", "objects", "detections", "text"]
     label: str
     unit: str | None
 
@@ -153,6 +153,12 @@ class DeviceCatalog:
         buzzer = register("buzzer", "蜂鸣器",
                            command=endpoint("/sim/buzzer/beep", "std_msgs/msg/UInt16", "publish", "Hz"),
                            sample=endpoint("/sim/buzzer/frequency", "std_msgs/msg/UInt16", unit="Hz"))
+        bay = register("mech_bay", "机甲舱门",
+                       command=endpoint("/sim/mech/bay/set_open", "std_srvs/srv/SetBool", "call"),
+                       sample=endpoint("/sim/mech/bay/opening", "std_msgs/msg/Float64", unit="0–1"))
+        light_effect = register("mech_light", "镭射灯效",
+                                command=endpoint("/sim/mech/light/pulse", "std_msgs/msg/Bool", "publish"),
+                                sample=endpoint("/sim/mech/light/active", "std_msgs/msg/Bool"))
         voice = register("voice", "模拟语音",
                          input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
                          asr=endpoint("/sim/speech/asr_result", "std_msgs/msg/String", "publish"),
@@ -201,6 +207,15 @@ class DeviceCatalog:
                 read("读取当前蜂鸣频率", buzzer["sample"]),
             ], feedback("/sim/matrix/columns", "点阵", "matrix", "data"),
                feedback("/sim/buzzer/frequency", "当前蜂鸣频率（0 表示静音）", "number", "data", unit="Hz")),
+            scene("mech", "机甲附件", ["mech_bay", "mech_light"], [
+                write("打开舱门", bay["command"], "{data: true}"),
+                write("关闭舱门", bay["command"], "{data: false}"),
+                read("读取舱门开度", bay["sample"]),
+                write("触发镭射灯效", light_effect["command"], "{data: true}"),
+                write("熄灭灯效", light_effect["command"], "{data: false}"),
+                read("读取灯效状态", light_effect["sample"]),
+            ], feedback("/sim/mech/bay/opening", "舱门开度", "number", "data", unit="%"),
+               feedback("/sim/mech/light/active", "镭射灯效", "switch", "data")),
             scene("voice", "语音文字模拟", ["voice"], [
                 write("启用语音命令", voice["wakeup"], "{data: true}"),
                 write("注入识别文本：查询温度", voice["input"], "{data: '温度'}"),

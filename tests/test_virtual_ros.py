@@ -200,6 +200,35 @@ class VirtualRosTests(unittest.TestCase):
         self.bridge.service("/sim/reset", {})
         self.assertEqual(self.bridge.puppy.external_detection_report, "")
 
+    def test_mech_accessories_follow_simulation_time_and_reset(self):
+        self.subscribe("/sim/mech/bay/opening", "/sim/mech/light/active", "/sim/puppy")
+
+        def latest(topic):
+            return next(item["msg"] for item in reversed(self.events) if item.get("topic") == topic)
+
+        self.bridge.service("/sim/mech/bay/set_open", {"data": True})
+        self.tick(15)
+        self.assertEqual(latest("/sim/mech/bay/opening")["data"], 0.5)
+        self.assertEqual(latest("/sim/puppy")["mech"]["bay_opening"], 0.5)
+        self.send(op="publish", topic="/sim/mech/light/pulse", msg={"data": True})
+        self.tick(5)
+        self.assertTrue(latest("/sim/mech/light/active")["data"])
+        self.assertTrue(latest("/sim/puppy")["mech"]["light_active"])
+        self.bridge.service("/sim/pause", {})
+        tick = self.sim.ticks
+        self.tick(60)
+        self.assertEqual(self.sim.ticks, tick)
+        self.assertTrue(latest("/sim/mech/light/active")["data"])
+        self.bridge.service("/sim/resume", {})
+        self.tick(55)
+        self.assertEqual(latest("/sim/mech/bay/opening")["data"], 1)
+        self.assertFalse(latest("/sim/mech/light/active")["data"])
+
+        self.send(op="publish", topic="/sim/mech/light/pulse", msg={"data": True})
+        self.bridge.service("/sim/reset", {})
+        self.tick(5)
+        self.assertEqual(latest("/sim/puppy")["mech"], {"bay_opening": 0, "light_active": False})
+
     def test_external_asr_and_non_replayed_tts_request(self):
         self.subscribe("/sim/speech/heard", "/sim/speech/tts_request")
         self.send(op="publish", topic="/sim/speech/asr_result", msg={"data": "温度"})

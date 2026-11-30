@@ -45,6 +45,7 @@
 | 温湿度 | sim/environment/set_temperature 和 sim/environment/set_humidity 接收 std_msgs/msg/Float64。sim/temperature 发布 sensor_msgs/msg/Temperature，sim/humidity 发布 sensor_msgs/msg/RelativeHumidity | 温度默认 23.5 °C，允许 −60 至 120 °C。湿度默认 0.50，ROS 值 0–1，对应界面 0–100%。越界及非有限输入保留上次有效值。在原生 ROS 图可从读回值确认设备未改变，适配器日志记录虚拟图返回的校验错误。发布的传感器值带仿真时间戳。 |
 | 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/set_color 和 sim/led/color 使用 std_msgs/msg/ColorRGBA | 打开、关闭或设为指定颜色，再从设备读回。RGB 输入是 0–1，设备将其量化为 8 位。灯光不使用透明度，读回 a 固定为 1。 |
 | 点阵与蜂鸣 | sim/matrix/set_columns 和 sim/matrix/columns 使用 std_msgs/msg/UInt8MultiArray。sim/buzzer/beep 和 sim/buzzer/frequency 使用 std_msgs/msg/UInt16 | 点阵接收 16 个列字节，按从左到右排列，最低位点亮顶行。蜂鸣接收 100–4000 Hz，保持 1 秒仿真时间后归零。也可发送 0 立即静音。页面显示点阵和当前频率。 |
+| 机甲附件 | sim/mech/bay/set_open 使用 std_srvs/srv/SetBool，sim/mech/bay/opening 发布 std_msgs/msg/Float64。sim/mech/light/pulse 和 sim/mech/light/active 使用 std_msgs/msg/Bool | 在可变战机特写里观察舱门开合和镭射灯效。舱门从全关到全开用 0.6 秒仿真时间，开度 0–1 在网页显示为百分比。灯效亮 1.2 秒，发送 false 可立即熄灭。暂停冻结状态，重置后舱门关闭、灯效熄灭。 |
 | 语音文字模拟 | vocal_detect/enable_wakeup 使用 std_srvs/srv/SetBool。sim/voice、sim/speech/say 和 sim/speech 使用 std_msgs/msg/String | 启用语音命令后向 sim/voice 注入识别文本，例如 `温度`，读回当前温度的播报文本。也可直接提交播报文本。此课程使用文本输入输出。 |
 | 动作组 | sim/actions/run 和 sim/actions/state 使用 std_msgs/msg/String。sim/actions/list 和 sim/actions/cancel 使用 std_srvs/srv/Trigger | 列出动作，播放内建的挥手或加载的动作文件，从状态话题和 joint_states 读回执行情况。播放完成或取消后，关节回到普通步态控制。 |
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
@@ -55,6 +56,14 @@
 标准温度与湿度消息的 variance 为零表示方差未知。使用上游 Humble 定义作为字段和单位依据。[Temperature](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/Temperature.msg) · [RelativeHumidity](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/RelativeHumidity.msg)
 
 点阵采用厂商课程的 16 列布局。蜂鸣器课程用模拟频率反馈表示设备状态，语音课程可练习识别结果分发和播报回读。表中的 `sim/` 话题是工作台教学接口。真机的点阵驱动、声卡和语音固件仍需分别核对。 [PuppyPi ROS 2 传感器课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/29.ROS2_Sensor_Development_Course.html) · [PuppyPi 语音硬件说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/12.ROS1_AI_Voice_Interaction_Courses.html)
+
+打开“机甲附件”时，页面会加载可变战机的 3D 特写。舱门和装饰灯效取自模拟器反馈，同一状态也供 3D 场景里的可变战机读取。可先用按钮操作，再改写命令观察反馈。默认命名空间下的示例如下。
+
+```sh
+ros2 service call /puppypi/sim/mech/bay/set_open std_srvs/srv/SetBool '{data: true}'
+ros2 topic echo --once /puppypi/sim/mech/bay/opening
+ros2 topic pub --once /puppypi/sim/mech/light/pulse std_msgs/msg/Bool '{data: true}'
+```
 
 ## 导入本地动作文件
 

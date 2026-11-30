@@ -20,6 +20,8 @@ STRING = "std_msgs/msg/String"
 RGB = "std_msgs/msg/ColorRGBA"
 MATRIX = "std_msgs/msg/UInt8MultiArray"
 FREQUENCY = "std_msgs/msg/UInt16"
+MECH_BAY_STEPS = round(0.6 / TICK)
+MECH_LIGHT_STEPS = round(1.2 / TICK)
 MODULES = {
     "/color_tracking": "color_track",
     "/kick_ball_demo": "ball_track",
@@ -92,6 +94,9 @@ COURSE_TOPICS = {
     "/sim/temperature": "sensor_msgs/msg/Temperature",
     "/sim/humidity": "sensor_msgs/msg/RelativeHumidity",
     "/sim/led/color": RGB,
+    "/sim/mech/bay/opening": "std_msgs/msg/Float64",
+    "/sim/mech/light/pulse": "std_msgs/msg/Bool",
+    "/sim/mech/light/active": "std_msgs/msg/Bool",
     "/sim/environment/set_temperature": "std_msgs/msg/Float64",
     "/sim/environment/set_humidity": "std_msgs/msg/Float64",
 }
@@ -102,6 +107,7 @@ COURSE_WRITES = {
     "/sim/led/set_color", "/sim/matrix/set_columns", "/sim/buzzer/beep", "/sim/speech/say",
     "/sim/actions/run",
     "/sim/vision/model_result", "/sim/speech/asr_result",
+    "/sim/mech/light/pulse",
 }
 COURSE_SERVICES = {
     "/puppy_control/go_home": TRIGGER,
@@ -115,6 +121,7 @@ COURSE_SERVICES = {
     "/sim/skills": "puppypi_lab/srv/SetSkill",
     "/sim/fixtures": "puppypi_lab/srv/SetFixture",
     "/sim/accessories": "puppypi_lab/srv/SetAccessories",
+    "/sim/mech/bay/set_open": SET_BOOL,
     "/sim/actions": "puppypi_lab/srv/SetAction",
     "/sim/actions/cancel": TRIGGER,
     "/sim/arm": "puppypi_lab/srv/SetArm",
@@ -215,6 +222,9 @@ class PuppyPi:
         self.buzzer = {}
         self.buzzer_frequency = 0
         self.buzzer_end_tick = 0
+        self.mech_bay_open = False
+        self.mech_bay_step = 0
+        self.mech_light_until = 0
         self.wakeup = True
         self.temperature = 23.5
         self.humidity = 0.5
@@ -508,6 +518,8 @@ class PuppyPi:
                 raise ValueError("buzzer frequency must be 0 or between 100 and 4000 Hz")
             self.buzzer_frequency = frequency
             self.buzzer_end_tick = self.sim.ticks + round(1.0 / TICK)
+        elif topic == "/sim/mech/light/pulse":
+            self.mech_light_until = self.sim.ticks + MECH_LIGHT_STEPS if flag(msg) else 0
         elif topic == "/sim/actions/run":
             self.start_action(msg.get("data"))
         elif topic == "/sim/gesture":
@@ -557,6 +569,9 @@ class PuppyPi:
             self.fixture(args)
         elif name == "/sim/accessories":
             self.accessories(args)
+        elif name == "/sim/mech/bay/set_open":
+            self.mech_bay_open = flag(args)
+            return {"success": True, "message": "bay target is open" if self.mech_bay_open else "bay target is closed"}
         elif name == "/sim/arm":
             return {"success": True, "joints": self.arm_set(args)}
         elif name == "/sim/actions":
@@ -716,6 +731,10 @@ class PuppyPi:
         sim = self.sim
         if self.run != sim.run:
             self.reset()
+        if self.mech_bay_open:
+            self.mech_bay_step = min(MECH_BAY_STEPS, self.mech_bay_step + 1)
+        else:
+            self.mech_bay_step = max(0, self.mech_bay_step - 1)
         if self.timeout is not None and sim.ticks >= self.timeout:
             self.mode_set("idle")
             self.timeout = None
@@ -802,6 +821,8 @@ class PuppyPi:
         front = min(4.0, max(0.02, ultrasonic(self.sim.truth, self.sim.boxes)))
         truth = self.sim.truth.pose()
         truth["position"]["z"] = self.base_z
+        mech = {"bay_opening": self.mech_bay_step / MECH_BAY_STEPS,
+                "light_active": self.sim.ticks < self.mech_light_until}
         messages.update({
             "/joint_states": joints,
             "/ultrasonic": {
@@ -813,6 +834,8 @@ class PuppyPi:
             "/sim/led/color": dict(zip("rgba", [channel / 255 for channel in self.led] + [1.0])),
             "/sim/matrix/columns": {"data": self.matrix_columns.copy()},
             "/sim/buzzer/frequency": {"data": self.buzzer_frequency if self.sim.ticks < self.buzzer_end_tick else 0},
+            "/sim/mech/bay/opening": {"data": mech["bay_opening"]},
+            "/sim/mech/light/active": {"data": mech["light_active"]},
             "/sim/speech": {"data": self.speech},
             "/sim/speech/heard": {"data": self.heard},
             "/sim/gesture/recognized": {"data": self.recognized_gesture},
@@ -827,6 +850,7 @@ class PuppyPi:
                 "joints": joints["position"], "arm": self.arm_angles.copy(), "arm_point": self.arm_point.copy(),
                 "arm_visible": self.arm_visible, "holding": self.holding, "led": self.led.copy(), "display": self.display,
                 "speech": self.speech, "buzzer": self.buzzer.copy(), "touch": self.touch or self.sim.collision, "range": front,
+                "mech": mech,
                 "objects": [asdict(item) for item in self.objects.values()], "base_z": self.base_z,
                 "navigating": self.nav is not None, "mapping": "external" if external_map else
                 "known_map" if self.known_map else "scan_match" if self.mapping else "off",

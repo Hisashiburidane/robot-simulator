@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Button from 'antd/es/button'
 import Input from 'antd/es/input'
 import Segmented from 'antd/es/segmented'
@@ -101,6 +101,9 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
       case 'number':
         value = <output>{compact.format(Number(raw) * (binding.unit === '%' ? 100 : 1))} {binding.unit}</output>
         break
+      case 'switch':
+        value = <output>{raw === true ? '亮起' : '熄灭'}</output>
+        break
       case 'color': {
         const { r, g, b } = raw as { r: number; g: number; b: number }
         const rgb = [r, g, b].map((channel) => Math.round(channel * 255))
@@ -161,8 +164,8 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
   </section>
 }
 
-export function LearningLab({ run, paused, simulatorReady, visible }: {
-  run?: number; paused?: boolean; simulatorReady: boolean; visible: boolean
+export function LearningLab({ run, paused, simulatorReady, visible, mechPreview }: {
+  run?: number; paused?: boolean; simulatorReady: boolean; visible: boolean; mechPreview?: ReactNode
 }) {
   const socketRef = useRef<WebSocket | null>(null)
   const idSequence = useRef(0)
@@ -274,6 +277,7 @@ export function LearningLab({ run, paused, simulatorReady, visible }: {
     </div>
     <div className="learning-grid">
       <div className="learning-devices">
+        {visible && activeScene?.id === 'mech' && mechPreview}
         {activeScene?.operations.map(({ label, argv }) => {
           const text = commandText(argv)
           return <section className="learning-operation" key={label}>

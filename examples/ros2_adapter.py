@@ -69,6 +69,8 @@ class SimulatorAdapter(Node):
             outputs.update({
                 "/sim/matrix/columns": (UInt8MultiArray, 10),
                 "/sim/buzzer/frequency": (UInt16, 10),
+                "/sim/mech/bay/opening": (Float64, 10),
+                "/sim/mech/light/active": (Bool, 10),
                 "/sim/speech": (String, 10),
                 "/sim/speech/heard": (String, 10),
                 "/sim/speech/tts_request": (String, 10),
@@ -88,6 +90,7 @@ class SimulatorAdapter(Node):
                 "/sim/buzzer/beep": UInt16, "/sim/speech/say": String, "/sim/voice": String,
                 "/sim/speech/asr_result": String, "/sim/vision/model_result": String,
                 "/sim/gesture": String, "/sim/actions/run": String,
+                "/sim/mech/light/pulse": Bool,
             })
             services = {
                 "/vocal_detect/enable_wakeup": (SetBool, self.set_wakeup),
@@ -97,6 +100,7 @@ class SimulatorAdapter(Node):
                 "/sim/patrol/enable": (SetBool, self.skill_service("line_follow", "需要先加载训练场")),
                 "/sim/vision/enable_color_detection": (SetBool, self.skill_service("color_detect")),
                 "/sim/vision/enable_gesture": (SetBool, self.skill_service("gesture")),
+                "/sim/mech/bay/set_open": (SetBool, self.set_mech_bay),
             }
         self.names.validate_endpoints(outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"})
         self.outputs = {}
@@ -168,6 +172,9 @@ class SimulatorAdapter(Node):
             response.success = False
             response.message = "simulator request timed out"
         return response
+
+    def set_mech_bay(self, request, response):
+        return self.complete_service(response, "/sim/mech/bay/set_open", {"data": request.data})
 
     def list_actions(self, _request, response):
         try:

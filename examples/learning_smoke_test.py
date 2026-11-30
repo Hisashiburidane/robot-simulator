@@ -70,7 +70,7 @@ def virtual_call(socket, service, args):
 
 def check_catalog(catalog):
     assert catalog["version"] == 1
-    expected = {"discover", "environment", "light", "accessories", "voice", "actions", "patrol", "range", "vision", "gesture"}
+    expected = {"discover", "environment", "light", "accessories", "mech", "voice", "actions", "patrol", "range", "vision", "gesture"}
     assert expected <= {scene["id"] for scene in catalog["scenes"]}
     for namespace in ("alpha", "lab/bravo"):
         smaller = DeviceCatalog().catalog("environment", namespace)
@@ -94,7 +94,8 @@ def main():
         for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision",
                       "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech",
                       "/sim/actions/state", "/joint_states", "/sim/speech/heard", "/sim/speech/tts_request",
-                      "/sim/vision/external_result", "/sim/gesture/recognized"):
+                      "/sim/vision/external_result", "/sim/gesture/recognized",
+                      "/sim/mech/bay/opening", "/sim/mech/light/active"):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
@@ -131,6 +132,22 @@ def main():
         run_command(terminal, "beep", f"ros2 topic pub --once {native('/sim/buzzer/beep')} std_msgs/msg/UInt16 '{{data: 880}}'")
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 880)
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 0)
+        mech = next(scene for scene in catalog["scenes"] if scene["id"] == "mech")
+        open_bay = next(operation["argv"] for operation in mech["operations"] if operation["label"] == "打开舱门")
+        assert native("/sim/mech/bay/set_open") in open_bay, open_bay
+        assert "success=True" in run_command(terminal, "bay-open", shlex.join(open_bay))
+        observed(browser, "/sim/mech/bay/opening", lambda msg: msg["data"] == 1.0)
+        observed(browser, "/sim/puppy", lambda msg: msg["mech"]["bay_opening"] == 1.0)
+        opening = run_command(terminal, "bay-read", f"ros2 topic echo --once {native('/sim/mech/bay/opening')}")
+        assert "data: 1.0" in opening, opening
+        close_bay = f"ros2 service call {native('/sim/mech/bay/set_open')} std_srvs/srv/SetBool"
+        assert "success=True" in run_command(terminal, "bay-close", f"{close_bay} '{{data: false}}'")
+        observed(browser, "/sim/mech/bay/opening", lambda msg: msg["data"] == 0.0)
+        pulse = next(operation["argv"] for operation in mech["operations"] if operation["label"] == "触发镭射灯效")
+        run_command(terminal, "light-effect", shlex.join(pulse))
+        observed(browser, "/sim/mech/light/active", lambda msg: msg["data"])
+        observed(browser, "/sim/puppy", lambda msg: msg["mech"]["light_active"])
+        observed(browser, "/sim/mech/light/active", lambda msg: not msg["data"])
         wakeup = f"ros2 service call {native('/vocal_detect/enable_wakeup')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
         run_command(terminal, "voice", f"ros2 topic pub --once {native('/sim/voice')} std_msgs/msg/String '{{data: temperature}}'")

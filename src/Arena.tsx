@@ -191,6 +191,7 @@ type Props = {
   showScan: boolean
   cameraReset: number
   focusModel: number
+  closeUp?: boolean
   model: RobotModelId
   mechForm: MechForm
   localFile?: File
@@ -232,6 +233,13 @@ export function Arena(props: Props) {
     orbit.maxDistance = 35
     orbit.maxPolarAngle = Math.PI * 0.48
     function resetCamera() {
+      if (live.current.closeUp) {
+        const { x, y } = live.current.state?.truth ?? world.start
+        camera.position.set(x + 1.35, 1.45, -y + 1.65)
+        orbit.target.set(x, 0.34, -y)
+        orbit.update()
+        return
+      }
       const distance = camera.aspect < 1.15 ? 1.42 : 1
       camera.position.set(8.1 * distance, 13.9 * distance, 15.2 * distance)
       orbit.target.set(0, 0.13, 0)
@@ -415,7 +423,7 @@ export function Arena(props: Props) {
       const speed = state ? Math.hypot(state.velocity.x, state.velocity.y) + 0.16 * Math.abs(state.velocity.yaw) : 0
       phase += speed * dt * 17
       if (mech) {
-        mech.update(dt, speed, mechForm)
+        mech.update(dt, speed, mechForm, puppy?.mech)
       } else if (imported) {
         if (model === 'custom') imported.model.rotation.y = localYaw
         imported.update(dt, speed)
