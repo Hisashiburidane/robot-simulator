@@ -12,7 +12,7 @@ export interface FeedbackBinding {
   source: 'ros2' | 'virtual'
   topic: string
   field_path: string[]
-  view: 'number' | 'color' | 'image' | 'trajectory' | 'scan' | 'objects' | 'text'
+  view: 'number' | 'color' | 'matrix' | 'image' | 'trajectory' | 'scan' | 'objects' | 'text'
   label: string
   unit: string | null
 }

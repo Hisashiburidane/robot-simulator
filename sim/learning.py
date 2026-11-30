@@ -40,7 +40,7 @@ class FeedbackBinding(TypedDict):
     topic: str
     # Path into the received message, e.g. ["temperature"]. Empty means the whole message.
     field_path: list[str]
-    view: Literal["number", "color", "image", "trajectory", "scan", "objects", "text"]
+    view: Literal["number", "color", "matrix", "image", "trajectory", "scan", "objects", "text"]
     label: str
     unit: str | None
 
@@ -143,7 +143,19 @@ class DeviceCatalog:
 
         light = register("light", "灯光",
                          command=endpoint("/sim/torch", "std_msgs/msg/Bool", "publish"),
+                         rgb=endpoint("/sim/led/set_color", "std_msgs/msg/ColorRGBA", "publish"),
                          sample=endpoint("/sim/led/color", "std_msgs/msg/ColorRGBA"))
+        matrix = register("matrix", "16×8 点阵",
+                          command=endpoint("/sim/matrix/set_columns", "std_msgs/msg/UInt8MultiArray", "publish"),
+                          sample=endpoint("/sim/matrix/columns", "std_msgs/msg/UInt8MultiArray"))
+        buzzer = register("buzzer", "蜂鸣器",
+                           command=endpoint("/sim/buzzer/beep", "std_msgs/msg/UInt16", "publish", "Hz"),
+                           sample=endpoint("/sim/buzzer/frequency", "std_msgs/msg/UInt16", unit="Hz"))
+        voice = register("voice", "模拟语音",
+                         input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
+                         say=endpoint("/sim/speech/say", "std_msgs/msg/String", "publish"),
+                         sample=endpoint("/sim/speech", "std_msgs/msg/String"),
+                         wakeup=endpoint("/vocal_detect/enable_wakeup", "std_srvs/srv/SetBool", "call"))
         motion = register("motion", "底盘与里程计", odom=endpoint("/odom", "nav_msgs/msg/Odometry"),
                           velocity=endpoint("/cmd_vel", "geometry_msgs/msg/Twist", "publish", "m/s"),
                           training=endpoint("/sim/training/load", "std_srvs/srv/Trigger", "call"),
@@ -157,8 +169,25 @@ class DeviceCatalog:
         scenes.extend([
             scene("light", "灯光", ["light"], [
                 write("开灯", light["command"], "{data: true}"), write("关灯", light["command"], "{data: false}"),
+                write("设为橙色", light["rgb"], "{r: 1.0, g: 0.4, b: 0.0, a: 1.0}"),
                 read("读回灯光颜色", light["sample"]),
             ], feedback("/sim/led/color", "设备实际颜色", "color")),
+            scene("accessories", "点阵与蜂鸣", ["matrix", "buzzer"], [
+                write("点阵显示图案", matrix["command"],
+                      "{data: [0, 0, 0, 0, 6, 9, 17, 34, 34, 17, 9, 6, 0, 0, 0, 0]}"),
+                write("清空点阵", matrix["command"],
+                      "{data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}"),
+                read("读回点阵列数据", matrix["sample"]),
+                write("蜂鸣 1 秒", buzzer["command"], "{data: 880}"),
+                read("读取当前蜂鸣频率", buzzer["sample"]),
+            ], feedback("/sim/matrix/columns", "点阵", "matrix", "data"),
+               feedback("/sim/buzzer/frequency", "当前蜂鸣频率（0 表示静音）", "number", "data", unit="Hz")),
+            scene("voice", "语音文字模拟", ["voice"], [
+                write("启用语音命令", voice["wakeup"], "{data: true}"),
+                write("注入识别文本：查询温度", voice["input"], "{data: '温度'}"),
+                write("提交播报文本", voice["say"], "{data: '你好，PuppyPi'}"),
+                read("读回播报文本", voice["sample"]),
+            ], feedback("/sim/speech", "模拟播报文本", "text", "data")),
             scene("patrol", "巡线", ["motion"], [
                 write("加载训练场", motion["training"], "{}"),
                 write("开始巡线", motion["patrol"], "{data: true}"),

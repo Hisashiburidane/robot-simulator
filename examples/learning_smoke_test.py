@@ -67,7 +67,8 @@ def virtual_call(socket, service, args):
 
 def check_catalog(catalog):
     assert catalog["version"] == 1
-    assert {"discover", "environment", "light", "patrol", "range", "vision"} == {scene["id"] for scene in catalog["scenes"]}
+    expected = {"discover", "environment", "light", "accessories", "voice", "patrol", "range", "vision"}
+    assert expected <= {scene["id"] for scene in catalog["scenes"]}
     for namespace in ("alpha", "lab/bravo"):
         smaller = DeviceCatalog().catalog("environment", namespace)
         assert {device["id"] for device in smaller["devices"]} == {"temperature", "humidity"}
@@ -86,7 +87,8 @@ def main():
         virtual_call(browser, "/sim/resume", {})
         virtual_call(browser, "/sim/configure", {"layout": "warehouse", "preset": "ideal"})
         virtual_call(browser, "/sim/reset", {})
-        for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision"):
+        for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision",
+                      "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech"):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
@@ -109,6 +111,24 @@ def main():
         assert "temperature: 30.0" in run_command(terminal, "temperature", f"ros2 topic echo --once {prefix}/sim/temperature")
         run_command(terminal, "lamp", f"ros2 topic pub --once {prefix}/sim/torch std_msgs/msg/Bool '{{data: true}}'")
         observed(browser, "/sim/led/color", lambda msg: msg == {"r": 1, "g": 1, "b": 1, "a": 1})
+
+        run_command(terminal, "rgb", f"ros2 topic pub --once {prefix}/sim/led/set_color std_msgs/msg/ColorRGBA "
+                    "'{r: 1.0, g: 0.4, b: 0.0, a: 1.0}'")
+        observed(browser, "/sim/led/color", lambda msg: msg == {"r": 1, "g": 0.4, "b": 0, "a": 1})
+        columns = [0, 1, 128, 255] + [0] * 12
+        matrix = f"ros2 topic pub --once {prefix}/sim/matrix/set_columns std_msgs/msg/UInt8MultiArray"
+        run_command(terminal, "matrix", f"{matrix} '{{data: {columns}}}'")
+        observed(browser, "/sim/matrix/columns", lambda msg: msg["data"] == columns)
+        readback = run_command(terminal, "matrix-read", f"ros2 topic echo --once {prefix}/sim/matrix/columns")
+        assert "- 128" in readback and "- 255" in readback, readback
+        run_command(terminal, "beep", f"ros2 topic pub --once {prefix}/sim/buzzer/beep std_msgs/msg/UInt16 '{{data: 880}}'")
+        observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 880)
+        observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 0)
+        wakeup = f"ros2 service call {prefix}/vocal_detect/enable_wakeup std_srvs/srv/SetBool"
+        assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
+        run_command(terminal, "voice", f"ros2 topic pub --once {prefix}/sim/voice std_msgs/msg/String '{{data: temperature}}'")
+        observed(browser, "/sim/speech", lambda msg: "30.0" in msg["data"])
+        assert "30.0" in run_command(terminal, "speech", f"ros2 topic echo --once {prefix}/sim/speech")
 
         initial = observed(browser, "/sim/state", lambda msg: msg["layout"] == "warehouse")["truth"]
         run_command(terminal, "move", f"ros2 topic pub --once {prefix}/cmd_vel geometry_msgs/msg/Twist '{{linear: {{x: 0.25}}}}'")
@@ -155,7 +175,7 @@ def main():
                 break
         else:
             raise AssertionError(info)
-        print("Passed catalog, Vite web page, native discovery, simulated environment, lamp, patrol, scan, camera, recognition and terminal interrupt and disconnect cleanup.")
+        print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, voice, patrol, sensors, and terminal lifecycle.")
 
 
 if __name__ == "__main__":

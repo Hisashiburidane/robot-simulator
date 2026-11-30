@@ -20,7 +20,7 @@ from rosgraph_msgs.msg import Clock
 from rosidl_runtime_py.convert import message_to_ordereddict
 from rosidl_runtime_py.set_message import set_message_fields
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu, JointState, LaserScan, Range, RelativeHumidity, Temperature
-from std_msgs.msg import Bool, ColorRGBA, Float64
+from std_msgs.msg import Bool, ColorRGBA, Float64, String, UInt8MultiArray, UInt16
 from std_srvs.srv import SetBool, Trigger
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException
@@ -63,6 +63,12 @@ class SimulatorAdapter(Node):
             outputs.update(camera_outputs)
         if ground_truth:
             outputs["/sim/ground_truth"] = (Odometry, 10)
+        if learning:
+            outputs.update({
+                "/sim/matrix/columns": (UInt8MultiArray, 10),
+                "/sim/buzzer/frequency": (UInt16, 10),
+                "/sim/speech": (String, 10),
+            })
         self.outputs = {}
         self.camera_topics = camera_outputs if learning else {}
         self.active_camera = set()
@@ -78,6 +84,15 @@ class SimulatorAdapter(Node):
         ):
             self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
         if learning:
+            for topic, kind in (
+                ("/sim/led/set_color", ColorRGBA),
+                ("/sim/matrix/set_columns", UInt8MultiArray),
+                ("/sim/buzzer/beep", UInt16),
+                ("/sim/speech/say", String),
+                ("/sim/voice", String),
+            ):
+                self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
+            self.create_service(SetBool, self.topic_name("/vocal_detect/enable_wakeup"), self.set_wakeup)
             self.create_service(Trigger, self.topic_name("/sim/training/load"), self.load_training)
             self.create_service(SetBool, self.topic_name("/sim/patrol/enable"),
                                 self.skill_service("line_follow", "需要先加载训练场"))
@@ -133,6 +148,15 @@ class SimulatorAdapter(Node):
         def relay(msg):
             self.publish_remote(topic, msg)
         return relay
+
+    def set_wakeup(self, request, response):
+        try:
+            response.success, values = self.remote_call("/vocal_detect/enable_wakeup", {"data": request.data})
+            response.message = values.get("message", "")
+        except TimeoutError:
+            response.success = False
+            response.message = "simulator request timed out"
+        return response
 
     def update_camera_subscriptions(self):
         desired = {topic for topic in self.camera_topics if self.outputs[topic][1].get_subscription_count()}

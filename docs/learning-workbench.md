@@ -43,12 +43,16 @@
 | 场景 | 控制或观察的接口 | 用户可验证的结果 |
 | --- | --- | --- |
 | 温湿度 | sim/environment/set_temperature 和 sim/environment/set_humidity 接收 std_msgs/msg/Float64。sim/temperature 发布 sensor_msgs/msg/Temperature，sim/humidity 发布 sensor_msgs/msg/RelativeHumidity | 温度默认 23.5 °C，允许 −60 至 120 °C。湿度默认 0.50，ROS 值 0–1，对应界面 0–100%。越界及非有限输入保留上次有效值。在原生 ROS 图可从读回值确认设备未改变，适配器日志记录虚拟图返回的校验错误。发布的传感器值带仿真时间戳。 |
-| 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/color 发布 std_msgs/msg/ColorRGBA | 打开和关闭分别读回白色和黑色。颜色从设备实际 RGB 归一化到 0–1，由同一设备状态驱动页面指示灯。 |
+| 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/set_color 和 sim/led/color 使用 std_msgs/msg/ColorRGBA | 打开、关闭或设为指定颜色，再从设备读回。RGB 输入是 0–1，设备将其量化为 8 位。灯光不使用透明度，读回 a 固定为 1。 |
+| 点阵与蜂鸣 | sim/matrix/set_columns 和 sim/matrix/columns 使用 std_msgs/msg/UInt8MultiArray。sim/buzzer/beep 和 sim/buzzer/frequency 使用 std_msgs/msg/UInt16 | 点阵接收 16 个列字节，按从左到右排列，最低位点亮顶行。蜂鸣接收 100–4000 Hz，保持 1 秒仿真时间后归零。也可发送 0 立即静音。页面显示点阵和当前频率。 |
+| 语音文字模拟 | vocal_detect/enable_wakeup 使用 std_srvs/srv/SetBool。sim/voice、sim/speech/say 和 sim/speech 使用 std_msgs/msg/String | 启用语音命令后向 sim/voice 注入识别文本，例如 `温度`，读回当前温度的播报文本。也可直接提交播报文本。此课程使用文本输入输出。 |
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
 | 雷达与测距 | scan、ultrasonic、imu/data，以及已有传感器参数 | 检查消息类型、采样频率和范围，再改变机器人与障碍物间距并读回。 |
 | 相机与识别 | image_raw/compressed、camera_info，用 sim/vision/enable_color_detection（std_srvs/srv/SetBool）控制已有 color_detect 技能，通过虚拟 /sim/vision 的 objects 字段检查结果 | 先订阅图像，再开启颜色或标签识别。显示时间戳、目标列表或空结果，注明数据来自合成场景。首版检测详情标注为虚拟消息。 |
 
 标准温度与湿度消息的 variance 为零表示方差未知。使用上游 Humble 定义作为字段和单位依据。[Temperature](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/Temperature.msg) · [RelativeHumidity](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/RelativeHumidity.msg)
+
+点阵采用厂商课程的 16 列布局。蜂鸣器课程用模拟频率反馈表示设备状态，语音课程可练习识别结果分发和播报回读。表中的 `sim/` 话题是工作台教学接口。真机的点阵驱动、声卡和语音固件仍需分别核对。 [PuppyPi ROS 2 传感器课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/29.ROS2_Sensor_Development_Course.html) · [PuppyPi 语音硬件说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/12.ROS1_AI_Voice_Interaction_Courses.html)
 
 ## 验收顺序
 

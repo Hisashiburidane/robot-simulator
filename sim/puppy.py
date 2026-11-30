@@ -14,6 +14,9 @@ SRV = "puppy_control_msgs/srv/"
 TRIGGER = "std_srvs/srv/Trigger"
 SET_BOOL = "std_srvs/srv/SetBool"
 STRING = "std_msgs/msg/String"
+RGB = "std_msgs/msg/ColorRGBA"
+MATRIX = "std_msgs/msg/UInt8MultiArray"
+FREQUENCY = "std_msgs/msg/UInt16"
 MODULES = {
     "/color_tracking": "color_track",
     "/kick_ball_demo": "ball_track",
@@ -69,9 +72,15 @@ COURSE_TOPICS = {
     "/sim/ground_truth": "nav_msgs/msg/Odometry",
     "/sim/vision": "puppypi_lab/msg/Detections",
     "/sim/speech": STRING,
+    "/sim/speech/say": STRING,
+    "/sim/led/set_color": RGB,
+    "/sim/matrix/set_columns": MATRIX,
+    "/sim/matrix/columns": MATRIX,
+    "/sim/buzzer/beep": FREQUENCY,
+    "/sim/buzzer/frequency": FREQUENCY,
     "/sim/temperature": "sensor_msgs/msg/Temperature",
     "/sim/humidity": "sensor_msgs/msg/RelativeHumidity",
-    "/sim/led/color": "std_msgs/msg/ColorRGBA",
+    "/sim/led/color": RGB,
     "/sim/environment/set_temperature": "std_msgs/msg/Float64",
     "/sim/environment/set_humidity": "std_msgs/msg/Float64",
 }
@@ -79,6 +88,7 @@ COURSE_WRITES = {
     "/puppy_control/pose", "/puppy_control/gait", "/puppy_control/velocity", "/ros_robot_controller/set_buzzer",
     "/tts_node/tts_text", "/agent_process/result", "/sim/voice", "/sim/gesture", "/sim/torch",
     "/goal_pose", "/initialpose", "/sim/environment/set_temperature", "/sim/environment/set_humidity",
+    "/sim/led/set_color", "/sim/matrix/set_columns", "/sim/buzzer/beep", "/sim/speech/say",
 }
 COURSE_SERVICES = {
     "/puppy_control/go_home": TRIGGER,
@@ -181,8 +191,11 @@ class PuppyPi:
         self.touch = False
         self.led = [50, 210, 235]
         self.display = ""
+        self.matrix_columns = [0] * 16
         self.speech = ""
         self.buzzer = {}
+        self.buzzer_frequency = 0
+        self.buzzer_end_tick = 0
         self.wakeup = True
         self.temperature = 23.5
         self.humidity = 0.5
@@ -232,6 +245,7 @@ class PuppyPi:
         return self.gait.copy()
 
     def action_definition(self, value):
+        # TODO(L4-04): Add action file and model adapters, and verify firmware compatibility.
         name = text(value, "action name", 64).removesuffix(".d6a")
         if name in self.custom_actions:
             duration, frames = self.custom_actions[name]
@@ -439,8 +453,23 @@ class PuppyPi:
             self.gait_set(msg)
         elif topic == "/ros_robot_controller/set_buzzer":
             self.buzzer = msg.copy()
-        elif topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/voice"):
+        elif topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/speech/say", "/sim/voice"):
             self.speak(msg.get("data"), topic == "/sim/voice")
+        elif topic == "/sim/led/set_color":
+            self.led = [round(255 * bounded(msg.get(channel), 0, 1, channel)) for channel in "rgb"]
+        elif topic == "/sim/matrix/set_columns":
+            columns = msg.get("data")
+            if not isinstance(columns, list) or len(columns) != 16 or any(
+                type(value) is not int or not 0 <= value <= 255 for value in columns
+            ):
+                raise ValueError("matrix requires 16 column bytes")
+            self.matrix_columns = columns.copy()
+        elif topic == "/sim/buzzer/beep":
+            frequency = msg.get("data")
+            if type(frequency) is not int or (frequency != 0 and not 100 <= frequency <= 4000):
+                raise ValueError("buzzer frequency must be 0 or between 100 and 4000 Hz")
+            self.buzzer_frequency = frequency
+            self.buzzer_end_tick = self.sim.ticks + round(1.0 / TICK)
         elif topic == "/sim/gesture":
             self.gesture = text(msg.get("data"), "gesture", 32)
         elif topic == "/sim/environment/set_temperature":
@@ -725,6 +754,9 @@ class PuppyPi:
             "/touch": {"data": self.touch or self.sim.collision},
             "/sim/humidity": {"header": header(stamp, "base_link"), "relative_humidity": self.humidity, "variance": 0.0},
             "/sim/led/color": dict(zip("rgba", [channel / 255 for channel in self.led] + [1.0])),
+            "/sim/matrix/columns": {"data": self.matrix_columns.copy()},
+            "/sim/buzzer/frequency": {"data": self.buzzer_frequency if self.sim.ticks < self.buzzer_end_tick else 0},
+            "/sim/speech": {"data": self.speech},
             "/sim/temperature": {"header": header(stamp, "base_link"), "temperature": self.temperature, "variance": 0.0},
             "/sim/ground_truth": {"header": header(stamp, "world"), "child_frame_id": "base_link",
                                    "pose": {"pose": truth, "covariance": [0.0] * 36},

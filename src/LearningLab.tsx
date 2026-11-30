@@ -107,6 +107,16 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
         value = <output className="learning-color"><i style={{ backgroundColor: `rgb(${rgb.join(',')})` }} />RGB {rgb.join(', ')}</output>
         break
       }
+      case 'matrix': {
+        const columns = raw as number[]
+        const cells = Array.from({ length: 128 }, (_, i) =>
+          (columns[i % 16] & (1 << Math.floor(i / 16))) !== 0)
+        value = <div className="learning-dot-matrix" role="img"
+          aria-label={`16×8 点阵，点亮 ${cells.filter(Boolean).length} 格`}>
+          {cells.map((lit, i) => <span key={i} data-lit={lit} />)}
+        </div>
+        break
+      }
       case 'image':
         value = <img className="learning-image" src={'data:image/png;base64,' + (raw as { data: string }).data} alt="虚拟 PuppyPi 相机" />
         break

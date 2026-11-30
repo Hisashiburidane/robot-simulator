@@ -667,6 +667,3 @@ class PyBulletDeviceSuite:
                 "p": [focal, 0.0, cx, 0.0, 0.0, focal, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
             }
         return result
-
-
-# TODO(L4-04): Verify accessory/action compatibility against documented PuppyPi firmware versions.
