@@ -99,7 +99,6 @@ def check_catalog(catalog):
     return mech
 
 
-# TODO(L6-08): Run the pack test against the Humble learning stack.
 def check_packs(terminal, browser, mech):
     sections = {section["id"]: section["operations"] for section in mech["sections"]}
 
@@ -150,7 +149,6 @@ def check_packs(terminal, browser, mech):
     assert "success=True" in command("fold-remove", "fold", 2)
 
 
-# TODO(L6-09): Run the nacelle test against the Humble learning stack.
 def check_tornado(terminal, browser, mech):
     operations = next(section["operations"] for section in mech["sections"] if section["id"] == "tornado")
     commands = {operation["label"]: operation["argv"] for operation in operations}
@@ -181,7 +179,6 @@ def check_tornado(terminal, browser, mech):
     assert "success=True" in run("tornado-remove", "拆下 Tornado Pack")
 
 
-# TODO(L6-10): Run the panel, audio, and RVF tests against the Humble learning stack.
 def check_maintenance_and_recon(terminal, browser, mech):
     commands = {operation["label"]: operation["argv"]
                 for section in mech["sections"] for operation in section["operations"]}

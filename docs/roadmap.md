@@ -31,12 +31,12 @@ L0–L5 按原编号跟踪。L6 的产品验收覆盖常驻原生 ROS 2 图、�
 - [x] **L6-06** 复用设备目录和命令执行器接入巡线、雷达、相机与识别实验，并验证跨页共享状态。 [代码入口](../src/learning.ts)
 - [x] **L6-07** 接入机甲舱门和镭射灯效课程。通过 ROS 2 服务控制舱门、用话题触发光效，并把仿真状态传给 3D 特写和设备回读。 [代码入口](../sim/learning.py)
   验证由 `learning-test` 覆盖舱门打开、闭合、开度读回与灯效自动熄灭。虚拟 ROS 回归覆盖暂停和重置。 [课程序列及接口](learning-workbench.md#首个设备配置和学习场景)
-- [ ] **L6-08** 验收机甲挂架、Super Pack 的过热恢复和 Fold Booster 的取消重试。 [代码入口](../examples/learning_smoke_test.py)
-  Humble 验收已跑过 Super Pack 的过热恢复，并收到折跃 Action 的 `CANCELED`。已修复暂停时启用节流的 rosbridge 订阅漏收状态的问题，待重跑以验证退回待机及重新完成。 [两项实验](learning-workbench.md#机甲附件实验) · [设备实现](../sim/mech.py)
-- [ ] **L6-09** 验收 Tornado Pack 的吊舱独立控制、同步控制、关节反馈和 TF。 [代码入口](../examples/learning_smoke_test.py)
-  已接入装卸、目标角和同步服务，以及 3D、关节反馈和 TF。虚拟 ROS 测试覆盖暂停、越界、同步目标冲突和回中位拆卸，待运行 Humble 容器验收。 [实验与命令](learning-workbench.md#tornado-pack-吊舱控制)
-- [ ] **L6-10** 验收 Armored 舱盖排障、Fold Speakers 声道控制、RVF‑25 扫描周期和 TF。 [代码入口](../examples/learning_smoke_test.py)
-  已接入三个实验的装卸、命令、反馈和 3D，Fold Speakers 提供可选的浏览器试听。虚拟 ROS 回归覆盖舱盖卡滞和重试、独立声道、扫描周期及 TF 时间戳，待运行 Humble 容器验收。 [仿真设备](../sim/mech_devices.py) · [实验与命令](learning-workbench.md#armored-pack-舱盖排障)
+- [x] **L6-08** 验收机甲挂架、Super Pack 的过热恢复和 Fold Booster 的取消重试。 [代码入口](../examples/learning_smoke_test.py)
+  Humble 容器通过过热恢复、暂停时取消折跃、状态回到待机以及再次完成。虚拟 ROS 回归覆盖暂停时的 rosbridge 节流。 [两项实验](learning-workbench.md#机甲附件实验) · [设备实现](../sim/mech.py)
+- [x] **L6-09** 验收 Tornado Pack 的吊舱独立控制、同步控制、关节反馈和 TF。 [代码入口](../examples/learning_smoke_test.py)
+  Humble 容器通过独立与同步控制、关节读回、带命名空间的 TF 及回中位拆卸。 [实验与命令](learning-workbench.md#tornado-pack-吊舱控制)
+- [x] **L6-10** 验收 Armored 舱盖排障、Fold Speakers 声道控制、RVF‑25 扫描周期和 TF。 [代码入口](../examples/learning_smoke_test.py)
+  Humble 容器通过舱盖卡滞诊断与恢复、左右声道电平与静音、RVF 扫描周期字段和 TF。虚拟 ROS 回归核对扫描间隔和时间戳。 [仿真设备](../sim/mech_devices.py) · [实验与命令](learning-workbench.md#armored-pack-舱盖排障)
 
 ## L0 工程框架
 

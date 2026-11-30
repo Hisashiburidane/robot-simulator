@@ -12,6 +12,8 @@ docker compose up --build learning-web
 
 打开 [ROS 学习工作台](http://127.0.0.1:5175)。先在「发现接口」列出节点和话题，再去「温湿度」读取或调整数据。长时间运行的 `ros2 topic echo` 或 `ros2 topic hz` 可以在输入框用 Ctrl+C 或「中断」结束。「雷达与测距」「相机与识别」和「巡线」使用同一台虚拟机器人。宿主端口可通过 `PUPPYPI_LEARNING_WEB_PORT` 修改。
 
+VF‑25 配装练习在 **ROS 学习 → 机甲附件**。选中一套配装后，操作卡会列出 ROS 2 命令，可直接执行或编辑。 [六套配装的实验步骤](docs/learning-workbench.md#机甲附件实验)
+
 若要在原生终端对照执行，可以进入学习容器。两边都默认使用 `/puppypi` 命名空间，并读写同一份状态。
 
 ```sh
