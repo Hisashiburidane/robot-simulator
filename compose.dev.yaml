@@ -2,8 +2,10 @@ services:
   simulator:
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
+      PUPPYPI_ACTION_GROUP_DIR: /workspace/action-groups
     volumes:
       - ./sim:/workspace/sim:ro
+      - ./action-groups:/workspace/action-groups:ro
 
   learning:
     environment:

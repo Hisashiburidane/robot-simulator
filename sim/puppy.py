@@ -1,8 +1,9 @@
 """PuppyPi course interfaces and their simulated devices."""
 
 from dataclasses import asdict
-from math import acos, atan2, cos, hypot, pi, radians, sin
+from math import acos, atan2, ceil, cos, hypot, pi, radians, sin
 
+from sim.action_groups import ServoAction, action_name
 from sim.engine import Planar, TICK, clamp, header, number, vector, velocity_axis
 from sim.mapping import ScanMapper
 from sim.navigation import Navigator, goal_pose
@@ -78,6 +79,8 @@ COURSE_TOPICS = {
     "/sim/matrix/columns": MATRIX,
     "/sim/buzzer/beep": FREQUENCY,
     "/sim/buzzer/frequency": FREQUENCY,
+    "/sim/actions/run": STRING,
+    "/sim/actions/state": STRING,
     "/sim/temperature": "sensor_msgs/msg/Temperature",
     "/sim/humidity": "sensor_msgs/msg/RelativeHumidity",
     "/sim/led/color": RGB,
@@ -89,6 +92,7 @@ COURSE_WRITES = {
     "/tts_node/tts_text", "/agent_process/result", "/sim/voice", "/sim/gesture", "/sim/torch",
     "/goal_pose", "/initialpose", "/sim/environment/set_temperature", "/sim/environment/set_humidity",
     "/sim/led/set_color", "/sim/matrix/set_columns", "/sim/buzzer/beep", "/sim/speech/say",
+    "/sim/actions/run",
 }
 COURSE_SERVICES = {
     "/puppy_control/go_home": TRIGGER,
@@ -103,6 +107,7 @@ COURSE_SERVICES = {
     "/sim/fixtures": "puppypi_lab/srv/SetFixture",
     "/sim/accessories": "puppypi_lab/srv/SetAccessories",
     "/sim/actions": "puppypi_lab/srv/SetAction",
+    "/sim/actions/cancel": TRIGGER,
     "/sim/arm": "puppypi_lab/srv/SetArm",
     "/sim/mapping": SET_BOOL,
     "/sim/localizer": SET_BOOL,
@@ -162,6 +167,7 @@ class PuppyPi:
         self.sim = simulator
         self.camera = Camera(simulator)
         self.custom_actions = {}
+        self.file_actions: dict[str, ServoAction] = {}
         self.reset()
 
     def reset(self):
@@ -174,6 +180,9 @@ class PuppyPi:
         self.phase = 0.0
         self.stance = 0.0
         self.action = None
+        self.action_status = "idle"
+        self.servo_action: ServoAction | None = None
+        self.servo_action_initial: tuple[float, ...] = ()
         self.action_started = self.action_end = 0
         self.action_pose = self.pose_target.copy()
         self.action_serial = 0
@@ -245,8 +254,11 @@ class PuppyPi:
         return self.gait.copy()
 
     def action_definition(self, value):
-        # TODO(L4-04): Add action file and model adapters, and verify firmware compatibility.
-        name = text(value, "action name", 64).removesuffix(".d6a")
+        # TODO(L4-04): Add vision and speech model adapters and verify firmware compatibility.
+        name = action_name(text(value, "action name", 70))
+        if name in self.file_actions and (value != name or name not in self.custom_actions):
+            action = self.file_actions[name]
+            return name, action.duration_seconds(), action
         if name in self.custom_actions:
             duration, frames = self.custom_actions[name]
         elif name in ACTIONS:
@@ -259,24 +271,32 @@ class PuppyPi:
     def start_action(self, value):
         name, duration, frames = self.action_definition(value)
         self.cancel_action()
+        self.action = name
+        self.action_status = f"running: {name}"
+        self.action_serial += 1
+        self.action_started = self.sim.ticks
+        self.action_pose = self.pose_target.copy()
+        if isinstance(frames, ServoAction):
+            self.action_end = self.sim.ticks + ceil(frames.frame_ends_ms[-1] / (TICK * 1000)) + 1
+            self.servo_action_initial = tuple(self.gait_joint_positions())
+            self.servo_action = frames
+            return duration
+        self.action_end = self.sim.ticks + max(1, round(duration / TICK))
         if name in ("grab", "place"):
             self.gripper(name == "grab")
         if name == "kick_ball":
             self.kick_ball()
-        self.action = name
-        self.action_serial += 1
-        self.action_started = self.sim.ticks
-        self.action_end = self.sim.ticks + max(1, round(duration / TICK))
-        self.action_pose = self.pose_target.copy()
         self.keyframes = list(frames)
         self.apply_keyframes()
         return duration
 
-    def cancel_action(self):
+    def cancel_action(self, *, completed=False):
         if self.action is not None:
+            self.action_status = f"{'completed' if completed else 'cancelled'}: {self.action}"
             self.pose_target = self.action_pose.copy()
             self.action = None
             self.keyframes = []
+            self.servo_action = None
 
     def apply_keyframes(self):
         elapsed = (self.sim.ticks - self.action_started) * TICK
@@ -470,6 +490,8 @@ class PuppyPi:
                 raise ValueError("buzzer frequency must be 0 or between 100 and 4000 Hz")
             self.buzzer_frequency = frequency
             self.buzzer_end_tick = self.sim.ticks + round(1.0 / TICK)
+        elif topic == "/sim/actions/run":
+            self.start_action(msg.get("data"))
         elif topic == "/sim/gesture":
             self.gesture = text(msg.get("data"), "gesture", 32)
         elif topic == "/sim/environment/set_temperature":
@@ -531,6 +553,8 @@ class PuppyPi:
                 offset = bounded(frame.get("time"), 0, duration - TICK, "keyframe time")
                 frames.append((offset, pose_values(frame["pose"])))
             self.custom_actions[identity] = duration, sorted(frames, key=lambda item: item[0])
+        elif name == "/sim/actions/cancel":
+            self.cancel_action()
         elif name == "/sim/mapping":
             self.mapping = flag(args)
             self.known_map = False
@@ -542,7 +566,9 @@ class PuppyPi:
         elif name == "/sim/kinematics":
             return {"success": True, "positions": self.leg_ik(args)}
         elif name == "/sim/capabilities":
-            return {"skills": sorted(MODES), "actions": sorted(ACTIONS.keys() | self.custom_actions.keys()),
+            return {"skills": sorted(MODES),
+                    "actions": sorted(ACTIONS.keys() | self.custom_actions.keys() | self.file_actions.keys()),
+                    "action_files": sorted(self.file_actions),
                     "layouts": ["warehouse", "corridor", "training"],
                     "perception": "synthetic_camera_and_geometric_fixtures", "speech": "text_fixture"}
         elif name == "/sim/color_threshold":
@@ -671,7 +697,7 @@ class PuppyPi:
             self.mode_set("idle")
             self.timeout = None
         if self.action is not None and sim.ticks >= self.action_end:
-            self.cancel_action()
+            self.cancel_action(completed=True)
         if self.action is not None:
             self.apply_keyframes()
         for key in self.pose:
@@ -702,7 +728,7 @@ class PuppyPi:
             self.phase += TICK * 2 * pi / cycle
         self.stance += ((0.2 if self.gait_mode == "march" else min(speed, 0.8)) - self.stance) * 0.19
         self.base_z = 0.0
-        if self.action == "climb_stairs":
+        if self.action == "climb_stairs" and self.servo_action is None:
             span = max(1, self.action_end - self.action_started)
             progress = clamp((sim.ticks - self.action_started) / span, 0, 1)
             self.base_z = 0.24 * sin(pi * progress)
@@ -714,7 +740,7 @@ class PuppyPi:
             item.y = robot.y + reach * sin(robot.yaw) + self.arm_point["y"] * cos(robot.yaw)
             item.z = max(0.12, 0.32 + self.arm_point["z"])
 
-    def joint_state(self, stamp):
+    def gait_joint_positions(self):
         offsets = {
             "walk": (0, pi, pi / 2, pi * 1.5), "amble": (0, pi, 0, pi),
             "trot": (0, pi, pi, 0), "march": (0, pi, pi, 0),
@@ -724,6 +750,14 @@ class PuppyPi:
         for offset in offsets[self.gait_mode]:
             wave = sin(self.phase + offset)
             positions.extend([stride * wave, max(0, wave) * stride * self.gait["z_clearance"] * 0.43])
+        return positions
+
+    def joint_state(self, stamp):
+        if self.servo_action is None:
+            positions = self.gait_joint_positions()
+        else:
+            elapsed_ms = round((self.sim.ticks - self.action_started) * TICK * 1000)
+            positions = list(self.servo_action.position_at(elapsed_ms, self.servo_action_initial))
         return {
             "header": header(stamp, "base_link"), "name": JOINTS + ARM_JOINTS,
             "position": positions + self.arm_angles, "velocity": [], "effort": [],
@@ -757,6 +791,7 @@ class PuppyPi:
             "/sim/matrix/columns": {"data": self.matrix_columns.copy()},
             "/sim/buzzer/frequency": {"data": self.buzzer_frequency if self.sim.ticks < self.buzzer_end_tick else 0},
             "/sim/speech": {"data": self.speech},
+            "/sim/actions/state": {"data": self.action_status},
             "/sim/temperature": {"header": header(stamp, "base_link"), "temperature": self.temperature, "variance": 0.0},
             "/sim/ground_truth": {"header": header(stamp, "world"), "child_frame_id": "base_link",
                                    "pose": {"pose": truth, "covariance": [0.0] * 36},

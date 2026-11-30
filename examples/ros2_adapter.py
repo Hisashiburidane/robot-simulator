@@ -68,6 +68,7 @@ class SimulatorAdapter(Node):
                 "/sim/matrix/columns": (UInt8MultiArray, 10),
                 "/sim/buzzer/frequency": (UInt16, 10),
                 "/sim/speech": (String, 10),
+                "/sim/actions/state": (String, 10),
             })
         self.outputs = {}
         self.camera_topics = camera_outputs if learning else {}
@@ -90,9 +91,12 @@ class SimulatorAdapter(Node):
                 ("/sim/buzzer/beep", UInt16),
                 ("/sim/speech/say", String),
                 ("/sim/voice", String),
+                ("/sim/actions/run", String),
             ):
                 self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
             self.create_service(SetBool, self.topic_name("/vocal_detect/enable_wakeup"), self.set_wakeup)
+            self.create_service(Trigger, self.topic_name("/sim/actions/list"), self.list_actions)
+            self.create_service(Trigger, self.topic_name("/sim/actions/cancel"), self.cancel_action)
             self.create_service(Trigger, self.topic_name("/sim/training/load"), self.load_training)
             self.create_service(SetBool, self.topic_name("/sim/patrol/enable"),
                                 self.skill_service("line_follow", "需要先加载训练场"))
@@ -157,6 +161,19 @@ class SimulatorAdapter(Node):
             response.success = False
             response.message = "simulator request timed out"
         return response
+
+    def list_actions(self, _request, response):
+        try:
+            ok, values = self.remote_call("/sim/capabilities", {})
+        except TimeoutError:
+            response.message = "模拟器响应超时"
+            return response
+        response.success = ok
+        response.message = ", ".join(values["actions"]) if ok else values.get("message", "无法读取动作列表")
+        return response
+
+    def cancel_action(self, _request, response):
+        return self.complete_service(response, "/sim/actions/cancel", {})
 
     def update_camera_subscriptions(self):
         desired = {topic for topic in self.camera_topics if self.outputs[topic][1].get_subscription_count()}

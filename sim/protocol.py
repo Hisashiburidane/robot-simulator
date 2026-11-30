@@ -31,7 +31,8 @@ SKILL_CONTROLS = {
     "/lidar_app/set_running", "/color_tracking/enable_color_tracking",
     "/color_tracking/stop", "/sim/skills",
 }
-LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech"}
+LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech",
+           "/sim/actions/state"}
 DISCOVERY = (
     "topics", "topic_type", "nodes", "services", "service_type", "action_servers", "action_type",
     "publishers", "subscribers", "get_param", "set_param", "has_param", "delete_param", "get_param_names",
@@ -278,6 +279,9 @@ class Bridge:
                 self.take_control("navigation")
             elif topic == "/puppy_control/velocity":
                 self.take_control("manual")
+            elif topic == "/sim/actions/run":
+                self.puppy.action_definition(msg.get("data"))
+                self.take_control("pose")
             self.puppy.publish(topic, msg, peer)
         elif topic in EXTERNAL:
             self.external_map = peer
@@ -286,6 +290,8 @@ class Bridge:
         self.emit(topic, msg)
         if topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/voice"):
             self.emit("/sim/speech", {"data": self.puppy.speech})
+        elif topic == "/sim/actions/run":
+            self.emit("/sim/actions/state", {"data": self.puppy.action_status})
 
     def advertisement(self, table, builtins, key, kind, peer, packet):
         label = name(packet.get(key), key)
@@ -402,12 +408,16 @@ class Bridge:
             if service == "/puppy_control/runActionGroup":
                 self.puppy.action_definition(args.get("name"))
                 self.take_control("pose")
+            elif service == "/sim/actions/cancel":
+                self.take_control("pose")
             elif service == "/puppy_control/go_home":
                 self.take_control("manual")
                 self.take_control("pose")
             elif service in SKILL_CONTROLS:
                 self.take_control("skill")
             values = self.puppy.service(service, args)
+            if service == "/sim/actions/cancel":
+                self.emit("/sim/actions/state", {"data": self.puppy.action_status})
             if fixture_snapshot is not None:
                 identity = args["id"]
                 if args.get("remove") is True:

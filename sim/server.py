@@ -65,11 +65,13 @@ async def handle_client(bridge, socket):
             await socket.close(code=1013, reason="subscriber is too slow")
 
 
-async def run(port: int, host: str = "127.0.0.1"):
+async def run(port: int, host: str = "127.0.0.1", *, file_actions=None):
     from websockets.asyncio.server import serve
 
     simulator = Simulator()
     bridge = Bridge(simulator)
+    if file_actions is not None:
+        bridge.puppy.file_actions = file_actions
     bridge.dropped_frames_total = 0
     bridge.emit("/tf_static", bridge.static_transforms(0))
     diagnostics = RuntimeDiagnostics()

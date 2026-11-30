@@ -156,6 +156,12 @@ class DeviceCatalog:
                          say=endpoint("/sim/speech/say", "std_msgs/msg/String", "publish"),
                          sample=endpoint("/sim/speech", "std_msgs/msg/String"),
                          wakeup=endpoint("/vocal_detect/enable_wakeup", "std_srvs/srv/SetBool", "call"))
+        actions = register("actions", "动作组",
+                           start=endpoint("/sim/actions/run", "std_msgs/msg/String", "publish"),
+                           status=endpoint("/sim/actions/state", "std_msgs/msg/String"),
+                           list=endpoint("/sim/actions/list", "std_srvs/srv/Trigger", "call"),
+                           cancel=endpoint("/sim/actions/cancel", "std_srvs/srv/Trigger", "call"),
+                           joints=endpoint("/joint_states", "sensor_msgs/msg/JointState", unit="rad"))
         motion = register("motion", "底盘与里程计", odom=endpoint("/odom", "nav_msgs/msg/Odometry"),
                           velocity=endpoint("/cmd_vel", "geometry_msgs/msg/Twist", "publish", "m/s"),
                           training=endpoint("/sim/training/load", "std_srvs/srv/Trigger", "call"),
@@ -188,6 +194,13 @@ class DeviceCatalog:
                 write("提交播报文本", voice["say"], "{data: '你好，PuppyPi'}"),
                 read("读回播报文本", voice["sample"]),
             ], feedback("/sim/speech", "模拟播报文本", "text", "data")),
+            scene("actions", "动作组", ["actions"], [
+                write("列出可运行的动作", actions["list"], "{}"),
+                write("播放挥手，可编辑动作名", actions["start"], "{data: wave}"),
+                write("取消当前动作", actions["cancel"], "{}"),
+                read("读回执行状态", actions["status"]),
+                read("读回关节角", actions["joints"]),
+            ], feedback("/sim/actions/state", "执行状态", "text", "data")),
             scene("patrol", "巡线", ["motion"], [
                 write("加载训练场", motion["training"], "{}"),
                 write("开始巡线", motion["patrol"], "{data: true}"),

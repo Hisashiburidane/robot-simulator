@@ -67,7 +67,7 @@ def virtual_call(socket, service, args):
 
 def check_catalog(catalog):
     assert catalog["version"] == 1
-    expected = {"discover", "environment", "light", "accessories", "voice", "patrol", "range", "vision"}
+    expected = {"discover", "environment", "light", "accessories", "voice", "actions", "patrol", "range", "vision"}
     assert expected <= {scene["id"] for scene in catalog["scenes"]}
     for namespace in ("alpha", "lab/bravo"):
         smaller = DeviceCatalog().catalog("environment", namespace)
@@ -88,7 +88,8 @@ def main():
         virtual_call(browser, "/sim/configure", {"layout": "warehouse", "preset": "ideal"})
         virtual_call(browser, "/sim/reset", {})
         for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision",
-                      "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech"):
+                      "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech",
+                      "/sim/actions/state", "/joint_states"):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
@@ -129,6 +130,25 @@ def main():
         run_command(terminal, "voice", f"ros2 topic pub --once {prefix}/sim/voice std_msgs/msg/String '{{data: temperature}}'")
         observed(browser, "/sim/speech", lambda msg: "30.0" in msg["data"])
         assert "30.0" in run_command(terminal, "speech", f"ros2 topic echo --once {prefix}/sim/speech")
+
+        file_action = os.environ.get("PUPPYPI_LEARNING_TEST_ACTION")
+        expected_action = file_action or "dance"
+        list_actions = f"ros2 service call {prefix}/sim/actions/list std_srvs/srv/Trigger '{{}}'"
+        assert expected_action in run_command(terminal, "list-actions", list_actions)
+        start_action = f"ros2 topic pub --once {prefix}/sim/actions/run std_msgs/msg/String"
+        run_command(terminal, "run-action", f"{start_action} '{{data: {expected_action}}}'")
+        observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"running: {expected_action}")
+        if file_action:
+            observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) > 0.1)
+        observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"completed: {expected_action}")
+        cancel_action = f"ros2 service call {prefix}/sim/actions/cancel std_srvs/srv/Trigger '{{}}'"
+        if file_action:
+            run_command(terminal, "restart-action", f"{start_action} '{{data: {file_action}}}'")
+            observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"running: {file_action}")
+        assert "success=True" in run_command(terminal, "cancel-action", cancel_action)
+        if file_action:
+            observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"cancelled: {file_action}")
+            observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) < 0.01)
 
         initial = observed(browser, "/sim/state", lambda msg: msg["layout"] == "warehouse")["truth"]
         run_command(terminal, "move", f"ros2 topic pub --once {prefix}/cmd_vel geometry_msgs/msg/Twist '{{linear: {{x: 0.25}}}}'")
@@ -175,7 +195,7 @@ def main():
                 break
         else:
             raise AssertionError(info)
-        print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, voice, patrol, sensors, and terminal lifecycle.")
+        print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, voice, actions, patrol, sensors, and terminal lifecycle.")
 
 
 if __name__ == "__main__":
