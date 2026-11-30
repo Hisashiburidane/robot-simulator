@@ -45,7 +45,7 @@
 | 温湿度 | sim/environment/set_temperature 和 sim/environment/set_humidity 接收 std_msgs/msg/Float64。sim/temperature 发布 sensor_msgs/msg/Temperature，sim/humidity 发布 sensor_msgs/msg/RelativeHumidity | 温度默认 23.5 °C，允许 −60 至 120 °C。湿度默认 0.50，ROS 值 0–1，对应界面 0–100%。越界及非有限输入保留上次有效值。在原生 ROS 图可从读回值确认设备未改变，适配器日志记录虚拟图返回的校验错误。发布的传感器值带仿真时间戳。 |
 | 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/set_color 和 sim/led/color 使用 std_msgs/msg/ColorRGBA | 打开、关闭或设为指定颜色，再从设备读回。RGB 输入是 0–1，设备将其量化为 8 位。灯光不使用透明度，读回 a 固定为 1。 |
 | 点阵与蜂鸣 | sim/matrix/set_columns 和 sim/matrix/columns 使用 std_msgs/msg/UInt8MultiArray。sim/buzzer/beep 和 sim/buzzer/frequency 使用 std_msgs/msg/UInt16 | 点阵接收 16 个列字节，按从左到右排列，最低位点亮顶行。蜂鸣接收 100–4000 Hz，保持 1 秒仿真时间后归零。也可发送 0 立即静音。页面显示点阵和当前频率。 |
-| 机甲附件 | 装卸服务、推进器功率参数和遥测、折跃 Action，以及舱门和装饰灯效。 | 触发推进器过热并恢复，在充能中取消目标后重试。见[机甲附件实验](#机甲附件实验)。 |
+| 机甲附件 | 装卸服务、推进器功率参数和遥测、折跃 Action、吊舱关节反馈和 TF，以及舱门和装饰灯效。 | 触发推进器过热并恢复，在充能中取消目标后重试，独立或同步调整两个吊舱并检查是否到位。见[机甲附件实验](#机甲附件实验)。 |
 | 语音文字模拟 | vocal_detect/enable_wakeup 使用 std_srvs/srv/SetBool。sim/voice、sim/speech/say 和 sim/speech 使用 std_msgs/msg/String | 启用语音命令后向 sim/voice 注入识别文本，例如 `温度`，读回当前温度的播报文本。也可直接提交播报文本。此课程使用文本输入输出。 |
 | 动作组 | sim/actions/run 和 sim/actions/state 使用 std_msgs/msg/String。sim/actions/list 和 sim/actions/cancel 使用 std_srvs/srv/Trigger | 列出动作，播放内建的挥手或加载的动作文件，从状态话题和 joint_states 读回执行情况。播放完成或取消后，关节回到普通步态控制。 |
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
@@ -59,7 +59,7 @@
 
 ## 机甲附件实验
 
-在「机甲附件」选 Super Pack 或 Fold Booster。3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。两个挂架可独立装卸，`sim/mech/packs` 发布当前组合。按钮显示完整命令，可编辑功率百分比或充能秒数。
+在「机甲附件」选 Super Pack、Fold Booster 或 Tornado Pack。3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。实验台的 Super 和 Tornado 共用一个挂架，Fold 独立装卸。`sim/mech/packs` 发布当前组合。按钮显示完整命令，可编辑功率百分比、充能秒数和吊舱角度。
 
 ### Super Pack 过热与恢复
 
@@ -85,6 +85,21 @@ ros2 action send_goal /puppypi/sim/mech/fold/run puppypi_lab_interfaces/action/F
 ```
 
 Fold 使用当前学习容器启动时生成的原生接口，外部 ROS 2 客户端需要加载同一接口包。状态机和时间推进在 Python 模拟器内。 [Action 定义](../examples/ros_interfaces/puppypi_lab_interfaces/action/Fold.action) · [设备代码](../sim/mech.py)
+
+### Tornado Pack 吊舱控制
+
+装上 Tornado 后，先用独立模式给左右吊舱设不同角度，再切到同步模式。切换时右侧沿用左侧目标，之后给两侧传不同目标会收到失败响应。两侧每仿真秒最多转动 0.8 rad，角度范围是 −0.65 至 0.65 rad。暂停时目标仍可修改，实际角度在推进仿真时才变化。拆卸前先回中位，等到位状态变为 `at_target`。
+
+```sh
+ros2 service call /puppypi/sim/mech/tornado/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/tornado/set_angles puppypi_lab_interfaces/srv/SetNacelleAngles '{left: 0.50, right: -0.35}'
+ros2 topic echo --once /puppypi/sim/mech/tornado/joint_states
+ros2 topic echo --once /puppypi/tf
+ros2 service call /puppypi/sim/mech/tornado/set_synchronized std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/tornado/set_angles puppypi_lab_interfaces/srv/SetNacelleAngles '{left: 0.30, right: 0.30}'
+```
+
+`JointState.position` 依次是左右吊舱的实测角，单位为 rad。挂载后，TF 会发布 `mech_fighter` 到 `tornado_left_nacelle` 和 `tornado_right_nacelle` 的变换。原生适配器会为帧名加命名空间。TF 和关节反馈使用同一仿真时间戳，拆下配件后停止发布吊舱变换。角度、速度和挂架限制是本实验的设定值。 [角度服务定义](../examples/ros_interfaces/puppypi_lab_interfaces/srv/SetNacelleAngles.srv) · [Humble JointState](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/JointState.msg)
 
 ### 舱门与灯效
 
@@ -192,6 +207,6 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build --pull never
 
 ## 验证入口
 
-`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证课程。机甲用例覆盖过热、提前复位失败、冷却后复位和重新运行，也验证暂停中取消折跃及再次完成。报告见 `runs/learning-validation/report.json`。浏览器可以用按钮和手写命令对照终端记录与实际读数。
+`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证课程。机甲用例覆盖过热恢复、暂停中取消折跃及再次完成、吊舱独立与同步控制、关节回读和 TF。报告见 `runs/learning-validation/report.json`。浏览器可以用按钮和手写命令对照终端记录与实际读数。
 
 现有基线命令为 `docker compose run --build --rm test`，包含前端构建、虚拟 ROS 图、线协议和路线图检查。原生 SLAM 回归入口为 `docker compose run --build --rm ros2-test`。

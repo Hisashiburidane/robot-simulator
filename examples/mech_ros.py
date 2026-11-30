@@ -6,12 +6,15 @@ from rcl_interfaces.msg import IntegerRange, ParameterDescriptor, SetParametersR
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.parameter import Parameter
 from rclpy.task import Future
-from sensor_msgs.msg import Temperature
+from sensor_msgs.msg import JointState, Temperature
 from std_msgs.msg import Float64, String, UInt8, UInt16
 
 from sim.mech import CANCEL_FOLD, FOLD_ACTION, MECH_TELEMETRY, SET_SUPER, START_FOLD, SUPER_POWER
 
-MESSAGE_TYPES = {"Float64": Float64, "String": String, "Temperature": Temperature, "UInt8": UInt8, "UInt16": UInt16}
+MESSAGE_TYPES = {
+    "Float64": Float64, "JointState": JointState, "String": String, "Temperature": Temperature,
+    "UInt8": UInt8, "UInt16": UInt16,
+}
 OUTPUTS = {topic: (MESSAGE_TYPES[kind.rsplit("/", 1)[1]], 10) for topic, (kind, _) in MECH_TELEMETRY.items()}
 
 

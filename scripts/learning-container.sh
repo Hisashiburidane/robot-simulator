@@ -2,7 +2,7 @@
 set -eo pipefail
 source /opt/ros/humble/setup.bash
 
-# Build the lesson's Action interfaces from mounted sources in the existing image.
+# Build the lesson's ROS interfaces from mounted sources in the existing image.
 interfaces=/tmp/puppypi-ros-interfaces
 colcon --log-base "$interfaces/log" build \
     --paths /workspace/examples/ros_interfaces/puppypi_lab_interfaces \

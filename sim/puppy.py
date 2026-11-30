@@ -9,7 +9,8 @@ from sim.kinematics import solve_leg_xz
 from sim.mapping import ScanMapper
 from sim.mech import (
     CANCEL_FOLD, MECH_LIGHT_STEPS, MECH_SERVICES, MECH_STATE, MECH_TOPICS, MOUNT_SERVICES,
-    RESET_SUPER, SET_SUPER, START_FOLD, MechAccessories, telemetry_samples,
+    RESET_SUPER, SET_SUPER, START_FOLD, TORNADO_ANGLES, TORNADO_SYNC, MechAccessories,
+    telemetry_samples, tornado_transforms,
 )
 from sim.model_io import parse_detection_report
 from sim.navigation import Navigator, goal_pose
@@ -587,6 +588,13 @@ class PuppyPi:
             self.mech.start_fold(args.get("goal"), args.get("charge_seconds"))
         elif name == CANCEL_FOLD:
             self.mech.cancel_fold(args.get("goal"))
+        elif name == TORNADO_SYNC:
+            enabled = flag(args)
+            self.mech.set_tornado_sync(enabled)
+            return {"success": True, "message": "synchronized" if enabled else "independent"}
+        elif name == TORNADO_ANGLES:
+            self.mech.set_tornado_angles(args.get("left"), args.get("right"))
+            return {"success": True, "message": "nacelle targets accepted; observe joint_states for arrival"}
         elif name == "/sim/arm":
             return {"success": True, "joints": self.arm_set(args)}
         elif name == "/sim/actions":
@@ -834,6 +842,7 @@ class PuppyPi:
         truth = self.sim.truth.pose()
         truth["position"]["z"] = self.base_z
         mech = self.mech.snapshot(self.sim.ticks, stamp)
+        messages["/tf"]["transforms"].extend(tornado_transforms(stamp, mech["tornado"]))
         messages.update({
             MECH_STATE: mech,
             **dict(telemetry_samples(mech)),

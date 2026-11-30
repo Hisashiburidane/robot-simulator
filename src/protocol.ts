@@ -44,6 +44,7 @@ export type MechEffects = {
   light_active: boolean
   super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; rpm: number }
   fold?: { mounted: boolean; phase: 'unmounted' | 'standby' | 'checking' | 'charging' | 'complete'; progress: number }
+  tornado?: { mounted: boolean; position: [number, number] }
 }
 export type PuppyState = {
   pose: { stance_x: number; stance_y: number; x_shift: number; height: number; roll: number; pitch: number; yaw: number }

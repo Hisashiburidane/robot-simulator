@@ -6,7 +6,10 @@ change it. ROS topic and service discovery remains the authority on availability
 
 from typing import Literal, Protocol, TypedDict
 
-from sim.mech import ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, MECH, MECH_TELEMETRY, RESET_SUPER, SUPER_POWER
+from sim.mech import (
+    ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, MECH, MECH_STATE, MECH_TELEMETRY,
+    NACELLE_SERVICE_TYPE, RESET_SUPER, SUPER_POWER, TORNADO_ANGLES, TORNADO_SYNC,
+)
 from sim.ros_names import RosNames
 
 
@@ -189,6 +192,13 @@ class DeviceCatalog:
                              mount=endpoint(f"{MECH}/fold/set_mounted", "std_srvs/srv/SetBool", "call"),
                              goal=endpoint(FOLD_ACTION, FOLD_TYPE, "send_goal"),
                              phase=telemetry("fold/phase"), progress=telemetry("fold/progress", "0–1"))
+        tornado = register("mech_tornado", "Tornado Pack",
+                           mount=endpoint(f"{MECH}/tornado/set_mounted", "std_srvs/srv/SetBool", "call"),
+                           sync=endpoint(TORNADO_SYNC, "std_srvs/srv/SetBool", "call"),
+                           angles=endpoint(TORNADO_ANGLES, NACELLE_SERVICE_TYPE, "call", "rad"),
+                           joints=telemetry("tornado/joint_states", "rad"),
+                           mode=telemetry("tornado/mode"), state=telemetry("tornado/state"),
+                           frames=endpoint("/tf", "tf2_msgs/msg/TFMessage"))
         voice = register("voice", "模拟语音",
                          input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
                          asr=endpoint("/sim/speech/asr_result", "std_msgs/msg/String", "publish"),
@@ -262,6 +272,22 @@ class DeviceCatalog:
                     {"label": "列出 Action 接口", "argv": ["ros2", "action", "list", "-t"]},
                 ], feedback(f"{MECH}/fold/phase", "折跃阶段", "text", "data"),
                    feedback(f"{MECH}/fold/progress", "充能进度", "number", "data", unit="%", scale=100)),
+                scene("tornado", "Tornado Pack", ["mech_tornado"], [
+                    write("装上 Tornado Pack", tornado["mount"], "{data: true}"),
+                    write("切到独立模式", tornado["sync"], "{data: false}"),
+                    write("左右分别转动", tornado["angles"], "{left: 0.50, right: -0.35}"),
+                    write("切到同步模式", tornado["sync"], "{data: true}"),
+                    write("两侧转到同一角度", tornado["angles"], "{left: 0.30, right: 0.30}"),
+                    write("两侧回到中位", tornado["angles"], "{left: 0.0, right: 0.0}"),
+                    read("读取吊舱关节角", tornado["joints"]),
+                    read("读取 TF 坐标关系", tornado["frames"]),
+                    write("拆下 Tornado Pack", tornado["mount"], "{data: false}"),
+                ], feedback(f"{MECH}/tornado/mode", "控制模式", "text", "data"),
+                   feedback(f"{MECH}/tornado/state", "到位状态", "text", "data"),
+                   feedback(MECH_STATE, "左侧目标", "number", "tornado", "target", "0", unit="rad"),
+                   feedback(MECH_STATE, "右侧目标", "number", "tornado", "target", "1", unit="rad"),
+                   feedback(f"{MECH}/tornado/joint_states", "左侧实测", "number", "position", "0", unit="rad"),
+                   feedback(f"{MECH}/tornado/joint_states", "右侧实测", "number", "position", "1", unit="rad")),
                 scene("effects", "舱门与灯效", ["mech_bay", "mech_light"], [
                     write("打开舱门", bay["command"], "{data: true}"),
                     write("关闭舱门", bay["command"], "{data: false}"),

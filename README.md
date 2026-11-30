@@ -36,7 +36,7 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d learning-web
 - 改 `src/` 下的前端代码或样式，Vite 会更新浏览器页面。
 - 改模拟器的运动、传感器或虚拟接口，用 `docker compose -f compose.yaml -f compose.dev.yaml restart simulator`。机器人状态会重置，网页和学习适配器会自动重连。
 - 改学习命令、设备目录或原生 ROS 2 适配器，用 `docker compose -f compose.yaml -f compose.dev.yaml restart learning`。正在执行的命令会中断，模拟器继续运行。改动同时影响两个服务时，可以在 `restart` 后同时列出 `simulator learning`。
-- 学习容器启动时会用 colcon 从 `examples/ros_interfaces/` 生成折跃 Action 接口。源码挂载模式下，修改 Action 定义后重启 `learning` 即可。
+- 学习容器启动时会用 colcon 从 `examples/ros_interfaces/` 生成折跃 Action 和吊舱角度服务。源码挂载模式下，修改接口定义后重启 `learning` 即可。
 - 改依赖清单、锁文件或 Dockerfile 时，再给启动命令加 `--build`。改 Compose 的环境变量、挂载或端口时，重新运行 `up -d` 应用配置。
 
 如果学习测试的镜像已构建，可以复用正在运行的服务，直接跑当前源码的测试。该用例会重置仿真并运行课程操作。

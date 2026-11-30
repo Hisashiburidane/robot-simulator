@@ -1,0 +1,6 @@
+# Target pitch angles in radians. Both values must be equal in synchronized mode.
+float64 left
+float64 right
+---
+bool success
+string message

@@ -140,6 +140,20 @@ function buildVariable(model: THREE.Group, color: Skin) {
   const gauge = [-0.15, -0.086, -0.022, 0.042].map((x) =>
     block(fold, color.mechanism, 0.048, 0.019, 0.080, x, 0.116, 0))
 
+  const tornado = mount(fuselage)
+  tornado.name = 'tornado-pack'
+  const nacelles = [-1, 1].map((side) => {
+    const pivot = mount(tornado, -0.12, 0.06, side * 0.43)
+    pivot.name = side < 0 ? 'tornado-left-nacelle' : 'tornado-right-nacelle'
+    for (const offset of [-0.05, 0.05]) {
+      ellipse(pivot, color.armor, 0.057, 0.31, -0.035, 0, offset, 0.065)
+      ellipse(pivot, color.frame, 0.054, 0.026, 0.13, 0, offset)
+      exhaust(pivot, color, -0.186, 0, offset, 0.052)
+    }
+    block(pivot, color.trim, 0.27, 0.025, 0.157, -0.038, 0.06, 0)
+    return pivot
+  })
+
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
     shell(wing, color.armor, [[0.28, 0], [-0.12, side * 0.45], [-0.27, side * 0.48], [-0.23, side * 0.24], [-0.39, 0]], 0.036, 0, 0, 0)
@@ -180,6 +194,11 @@ function buildVariable(model: THREE.Group, color: Skin) {
     const charged = Math.ceil((effects?.fold?.progress ?? 0) * gauge.length)
     gauge.forEach((light, index) => { light.material = index < charged ? color.light
       : index === 0 && effects?.fold?.phase === 'checking' ? color.trim : color.mechanism })
+    tornado.visible = effects?.tornado?.mounted ?? false
+    nacelles.forEach((pivot, index) => {
+      // Three.js local +Z points right, opposite to the ROS pitch axis.
+      pivot.rotation.z = -(effects?.tornado?.position[index] ?? 0)
+    })
     deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
     deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
     for (const { side, wing, leg, foot, forearm } of limbs) {

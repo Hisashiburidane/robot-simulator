@@ -294,6 +294,9 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
           <p className="learning-hint">充能时可取消目标，返回待机后再次发起。</p>
           {actionPending && <Button size="small" onClick={interrupt}>取消目标</Button>}
         </div>}
+        {activeSection?.id === 'tornado' && <p className="learning-hint">
+          先分别设置左右角度，再切到同步模式观察两侧是否到位。拆下前让两侧回到 0 rad。若 Super Pack 已装，先拆下它。
+        </p>}
         {operations.map(({ label, argv }) => {
           const text = commandText(argv)
           return <section className="learning-operation" key={label}>

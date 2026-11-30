@@ -28,7 +28,10 @@ from tf2_ros import Buffer, TransformException
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from sim.mech import ADAPTER_NODE, FOLD_ACTION, MECH_STATE, MECH_TELEMETRY, MOUNT_SERVICES, RESET_SUPER, telemetry_samples
+from sim.mech import (
+    ADAPTER_NODE, FOLD_ACTION, MECH_STATE, MECH_TELEMETRY, MOUNT_SERVICES, RESET_SUPER,
+    TORNADO_ANGLES, TORNADO_SYNC, telemetry_samples,
+)
 from sim.perception import fixtures
 from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 from sim.world import WORLD
@@ -88,6 +91,8 @@ class SimulatorAdapter(Node):
         services = {}
         self.mech_ros = None
         if learning:
+            from puppypi_lab_interfaces.srv import SetNacelleAngles
+
             from examples.mech_ros import OUTPUTS, MechRos
 
             outputs.update(OUTPUTS)
@@ -106,9 +111,10 @@ class SimulatorAdapter(Node):
                 "/sim/patrol/enable": (SetBool, self.skill_service("line_follow", "需要先加载训练场")),
                 "/sim/vision/enable_color_detection": (SetBool, self.skill_service("color_detect")),
                 "/sim/vision/enable_gesture": (SetBool, self.skill_service("gesture")),
-                "/sim/mech/bay/set_open": (SetBool, self.set_mech_bay),
+                TORNADO_ANGLES: (SetNacelleAngles, self.set_nacelle_angles),
             }
-            services.update({service: (SetBool, self.mech_mount(service)) for service in MOUNT_SERVICES})
+            for service in (*MOUNT_SERVICES, TORNADO_SYNC, "/sim/mech/bay/set_open"):
+                services[service] = (SetBool, self.relay_bool_service(service))
             services[RESET_SUPER] = (Trigger, self.reset_super)
         graph = outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"}
         self.names.validate_endpoints(graph | ({FOLD_ACTION} if learning else set()))
@@ -184,16 +190,16 @@ class SimulatorAdapter(Node):
             response.message = "simulator request timed out"
         return response
 
-    def set_mech_bay(self, request, response):
-        return self.complete_service(response, "/sim/mech/bay/set_open", {"data": request.data})
-
-    def mech_mount(self, service):
+    def relay_bool_service(self, service):
         def relay(request, response):
             return self.complete_service(response, service, {"data": request.data})
         return relay
 
     def reset_super(self, _request, response):
         return self.complete_service(response, RESET_SUPER, {})
+
+    def set_nacelle_angles(self, request, response):
+        return self.complete_service(response, TORNADO_ANGLES, {"left": request.left, "right": request.right})
 
     def list_actions(self, _request, response):
         try:

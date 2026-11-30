@@ -100,6 +100,8 @@ def check_packs(terminal, browser, mech):
     rpm = run_command(terminal, "super-rpm", f"ros2 topic echo --once {native('/sim/mech/super/rpm')}")
     assert int(rpm.split("data: ")[1].splitlines()[0]) >= 1000, rpm
     command("super-retry-off", "super", 3)
+    observed(browser, "/sim/mech/state", lambda msg: msg["super"]["rpm"] < 100)
+    assert "success=True" in command("super-remove", "super", 5)
 
     assert "success=True" in command("fold-mount", "fold", 0)
     goal_args = sections["fold"][1]["argv"]
@@ -127,6 +129,37 @@ def check_packs(terminal, browser, mech):
     assert "Feedback:" in result and "SUCCEEDED" in result, result
     observed(browser, "/sim/mech/state", lambda msg: msg["fold"]["progress"] == 1)
     assert "success=True" in command("fold-remove", "fold", 2)
+
+
+# TODO(L6-09): Run the nacelle test against the Humble learning stack.
+def check_tornado(terminal, browser, mech):
+    operations = next(section["operations"] for section in mech["sections"] if section["id"] == "tornado")
+    commands = {operation["label"]: operation["argv"] for operation in operations}
+
+    def run(identifier, label):
+        return run_command(terminal, identifier, shlex.join(commands[label]))
+
+    def arrival(left, right):
+        observed(browser, "/sim/mech/state", lambda msg: msg["tornado"]["state"] == "at_target"
+                 and msg["tornado"]["position"] == [left, right])
+
+    assert "success=True" in run("tornado-mount", "装上 Tornado Pack")
+    assert "success=True" in run("tornado-independent", "左右分别转动")
+    arrival(0.5, -0.35)
+    joint_state = run("tornado-read", "读取吊舱关节角")
+    assert "tornado_left_pitch" in joint_state and "tornado_right_pitch" in joint_state and "- -0.35" in joint_state, joint_state
+    frames = run("tornado-tf", "读取 TF 坐标关系")
+    frame_prefix = f"{NAMESPACE}/" if NAMESPACE else ""
+    for frame in ("mech_fighter", "tornado_left_nacelle", "tornado_right_nacelle"):
+        assert f"{frame_prefix}{frame}" in frames, frames
+    assert "success=True" in run("tornado-sync", "切到同步模式")
+    assert "success=False" in run("tornado-mismatch", "左右分别转动")
+    assert "success=True" in run("tornado-same-angle", "两侧转到同一角度")
+    arrival(0.3, 0.3)
+    assert "success=False" in run("tornado-in-use", "拆下 Tornado Pack")
+    assert "success=True" in run("tornado-neutral", "两侧回到中位")
+    arrival(0.0, 0.0)
+    assert "success=True" in run("tornado-remove", "拆下 Tornado Pack")
 
 
 def main():
@@ -199,6 +232,7 @@ def main():
         observed(browser, "/sim/puppy", lambda msg: msg["mech"]["light_active"])
         observed(browser, "/sim/mech/light/active", lambda msg: not msg["data"])
         check_packs(terminal, browser, mech)
+        check_tornado(terminal, browser, mech)
         wakeup = f"ros2 service call {native('/vocal_detect/enable_wakeup')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
         run_command(terminal, "voice", f"ros2 topic pub --once {native('/sim/voice')} std_msgs/msg/String '{{data: temperature}}'")
@@ -294,7 +328,9 @@ def main():
                 break
         else:
             raise AssertionError(info)
-        print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, voice, actions, patrol, sensors, and terminal lifecycle.")
+        print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, Super thermal recovery, "
+              "Fold cancellation and retry, Tornado joint control and TF, voice, actions, patrol, sensors, "
+              "and terminal lifecycle.")
 
 
 if __name__ == "__main__":

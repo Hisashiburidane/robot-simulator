@@ -1,7 +1,7 @@
 import asyncio
 from base64 import b64decode
 import json
-from math import hypot
+from math import atan2, hypot
 import socket
 from time import monotonic
 from time import time_ns
@@ -293,6 +293,60 @@ class VirtualRosTests(unittest.TestCase):
         self.assertEqual((fold()["phase"], fold()["progress"], fold()["outcome"]), ("complete", 1, "succeeded"))
         service(mount, {"data": False})
         self.assertEqual(fold()["outcome"], "succeeded")
+
+    def test_tornado_joint_targets_drive_feedback_and_tf(self):
+        service = self.bridge.service
+        mount = "/sim/mech/tornado/set_mounted"
+        angles = "/sim/mech/tornado/set_angles"
+        sync = "/sim/mech/tornado/set_synchronized"
+        joints = "/sim/mech/tornado/joint_states"
+        self.subscribe(joints, "/tf")
+
+        def latest(topic):
+            return next(packet["msg"] for packet in reversed(self.events) if packet.get("topic") == topic)
+
+        with self.assertRaisesRegex(ValueError, "mount Tornado"):
+            service(angles, {"left": 0.5, "right": -0.35})
+        service("/sim/mech/super/set_mounted", {"data": True})
+        with self.assertRaisesRegex(ValueError, "same mount"):
+            service(mount, {"data": True})
+        service("/sim/mech/super/set_mounted", {"data": False})
+        service(mount, {"data": True})
+        service(angles, {"left": 0.5, "right": -0.35})
+        self.tick(5)
+        self.assertEqual(latest(joints)["position"], [0.08, -0.08])
+        service("/sim/pause", {})
+        self.tick(50)
+        self.assertEqual(latest(joints)["position"], [0.08, -0.08])
+        service("/sim/resume", {})
+        self.tick(50)
+
+        measured = latest(joints)
+        self.assertEqual(measured["name"], ["tornado_left_pitch", "tornado_right_pitch"])
+        self.assertEqual(measured["position"], [0.5, -0.35])
+        transforms = [frame for frame in latest("/tf")["transforms"] if frame["header"]["frame_id"] == "mech_fighter"]
+        self.assertEqual([item["child_frame_id"] for item in transforms], ["tornado_left_nacelle", "tornado_right_nacelle"])
+        for frame, sign, angle in zip(transforms, (1, -1), measured["position"]):
+            self.assertEqual(frame["header"], measured["header"])
+            self.assertEqual(frame["transform"]["translation"], {"x": -0.12, "y": sign * 0.43, "z": 0.06})
+            rotation = frame["transform"]["rotation"]
+            self.assertAlmostEqual(2 * atan2(rotation["y"], rotation["w"]), angle)
+
+        service(sync, {"data": True})
+        with self.assertRaisesRegex(ValueError, "same angle"):
+            service(angles, {"left": 0.2, "right": 0.3})
+        with self.assertRaisesRegex(ValueError, "between"):
+            service(angles, {"left": 1.0, "right": 1.0})
+        self.tick(55)
+        self.assertEqual(latest(joints)["position"], [0.5, 0.5])
+        with self.assertRaisesRegex(ValueError, "return both"):
+            service(mount, {"data": False})
+        service(angles, {"left": 0.0, "right": 0.0})
+        self.tick(35)
+        service(mount, {"data": False})
+        self.tick(5)
+        self.assertEqual(latest(joints)["position"], [0.0, 0.0])
+        self.assertTrue(all(frame["header"]["frame_id"] != "mech_fighter" for frame in latest("/tf")["transforms"]))
 
     def test_external_asr_and_non_replayed_tts_request(self):
         self.subscribe("/sim/speech/heard", "/sim/speech/tts_request")

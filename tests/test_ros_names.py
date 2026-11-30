@@ -29,7 +29,8 @@ class RosNamesTests(unittest.TestCase):
             RosNames("lab", {"/scan": "ranges"}).validate_endpoints({"/odom"})
 
     def test_mech_action_and_parameter_commands_follow_native_graph(self):
-        rules = {"/sim/mech/fold/run": "actions/fold", "/sim/mech/super/temperature": "/workshop/temperature"}
+        rules = {"/sim/mech/fold/run": "actions/fold", "/sim/mech/super/temperature": "/workshop/temperature",
+                 "/sim/mech/tornado/set_angles": "nacelles/target", "/tf": "/workshop/tf"}
         catalog = DeviceCatalog().catalog("puppypi", "lab/demo", remaps=rules)
         mech = next(scene for scene in catalog["scenes"] if scene["id"] == "mech")
         sections = {section["id"]: section for section in mech["sections"]}
@@ -40,6 +41,10 @@ class RosNamesTests(unittest.TestCase):
         power = next(argv for argv in commands if argv[1:3] == ["param", "set"])
         self.assertEqual(goal[3], "/lab/demo/actions/fold")
         self.assertEqual(power[3], "/lab/demo/puppypi_sim_adapter")
+        tornado = {item["label"]: item["argv"] for item in sections["tornado"]["operations"]}
+        self.assertEqual(tornado["读取 TF 坐标关系"][-1], "/workshop/tf")
+        self.assertEqual(tornado["左右分别转动"][3:5],
+                         ["/lab/demo/nacelles/target", "puppypi_lab_interfaces/srv/SetNacelleAngles"])
         feedback = {item["topic"] for item in sections["super"]["feedback"]}
         self.assertIn("/sim/mech/super/temperature", feedback)
         self.assertNotIn("/workshop/temperature", feedback)
