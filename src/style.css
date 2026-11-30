@@ -148,7 +148,10 @@ a.model-status:hover { color: var(--accent); }
 .learning-mech-feedback { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .learning-mech-feedback [data-view=scan] { grid-column: 1 / -1; }
 .learning-hint { margin: 2px 0; color: var(--text-muted); font-size: 13px; }
-.learning-mech-preview { height: 260px; min-height: 0; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.learning-mech { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.learning-mech-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.learning-mech-toolbar > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.learning-mech-preview { height: clamp(300px, 36vw, 390px); min-height: 0; }
 .learning-operation, .learning-feedback { border: 1px solid var(--border); border-radius: 5px; padding: 10px 12px; }
 .learning-operation code, .learning-feedback code { overflow-wrap: anywhere; }
 .learning-operation > code { color: var(--mint); font-size: 12px; }

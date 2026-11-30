@@ -212,6 +212,8 @@ export function Arena(props: Props) {
 
   useEffect(() => {
     const node = target.current!
+    const closeUp = Boolean(live.current.closeUp)
+    const benchPose = { x: 0, y: 0, yaw: 0 }
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
@@ -226,18 +228,18 @@ export function Arena(props: Props) {
     renderer.toneMappingExposure = 1.22
     node.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x171b20)
+    scene.background = new THREE.Color(closeUp ? 0x101921 : 0x171b20)
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 70)
     const orbit = new OrbitControls(camera, renderer.domElement)
     orbit.enableDamping = true
-    orbit.minDistance = 2.4
-    orbit.maxDistance = 35
+    orbit.minDistance = closeUp ? 1.2 : 2.4
+    orbit.maxDistance = closeUp ? 7 : 35
     orbit.maxPolarAngle = Math.PI * 0.48
     function resetCamera() {
-      if (live.current.closeUp) {
-        const { x, y } = live.current.state?.truth ?? world.start
-        camera.position.set(x + 1.35, 1.45, -y + 1.65)
-        orbit.target.set(x, 0.34, -y)
+      if (closeUp) {
+        orbit.target.set(-0.08, 0.36, 0)
+        const framing = Math.max(1, 1.04 / camera.aspect)
+        camera.position.copy(orbit.target).add(new THREE.Vector3(-1.45, 1.42, 1.55).multiplyScalar(framing))
         orbit.update()
         return
       }
@@ -265,7 +267,8 @@ export function Arena(props: Props) {
     const sun = new THREE.DirectionalLight(0xffe1b5, 3)
     sun.position.set(-4, 10, 6)
     sun.castShadow = true
-    Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.2, far: 30 })
+    const shadowBounds = closeUp ? 2.5 : 11
+    Object.assign(sun.shadow.camera, { left: -shadowBounds, right: shadowBounds, top: shadowBounds, bottom: -shadowBounds, near: 0.2, far: 30 })
     sun.shadow.mapSize.set(2048, 2048)
     sun.shadow.normalBias = 0.025
     scene.add(sun)
@@ -274,22 +277,37 @@ export function Arena(props: Props) {
     const blocks = new THREE.Group()
     const trainingLine = new THREE.Group()
     scene.add(stage, blocks, trainingLine)
-    part(stage, materials.under, 14.32, 0.27, 10.32, 0, -0.19, 0)
-    part(stage, materials.floor, 14.04, 0.06, 10.04, 0, -0.031, 0)
-    const gridMaterial = markFloor(stage)
-    for (let i = 1; i < world.training.line.length; i++) {
-      const [x1, y1] = world.training.line[i - 1]
-      const [x2, y2] = world.training.line[i]
-      part(trainingLine, materials.black, Math.hypot(x2 - x1, y2 - y1) + 0.06, 0.008, 0.14,
-        (x1 + x2) / 2, 0.014, -(y1 + y2) / 2).rotation.y = Math.atan2(y2 - y1, x2 - x1)
+    let gridMaterial: ReturnType<typeof markFloor> | undefined
+    if (closeUp) {
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(1.09, 1.13, 0.09, 64), materials.under)
+      stand.position.set(-0.08, 0.075, 0)
+      const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.035, 1.09, 0.028, 64), materials.floor)
+      deck.position.set(-0.08, 0.134, 0)
+      deck.receiveShadow = true
+      stage.add(stand, deck)
+      const rim = new THREE.DirectionalLight(0xb6d7ff, 2.35)
+      rim.position.set(4.5, 3.5, -5.5)
+      scene.add(rim)
+    } else {
+      part(stage, materials.under, 14.32, 0.27, 10.32, 0, -0.19, 0)
+      part(stage, materials.floor, 14.04, 0.06, 10.04, 0, -0.031, 0)
+      gridMaterial = markFloor(stage)
+      for (let i = 1; i < world.training.line.length; i++) {
+        const [x1, y1] = world.training.line[i - 1]
+        const [x2, y2] = world.training.line[i]
+        part(trainingLine, materials.black, Math.hypot(x2 - x1, y2 - y1) + 0.06, 0.008, 0.14,
+          (x1 + x2) / 2, 0.014, -(y1 + y2) / 2).rotation.y = Math.atan2(y2 - y1, x2 - x1)
+      }
+      world.walls.forEach((box) => addBlock(stage, box))
     }
     const fixtures = new Map<string, { key: string; model: ReturnType<typeof makeFixture> }>()
     let previousPuppy: PuppyState | undefined
-    world.walls.forEach((box) => addBlock(stage, box))
     const robot = makeRobot()
     const body = new THREE.Group()
-    body.position.set(world.start.x, 0, -world.start.y)
-    body.rotation.y = world.start.yaw
+    if (!closeUp) {
+      body.position.set(world.start.x, 0, -world.start.y)
+      body.rotation.y = world.start.yaw
+    }
     body.add(robot.group)
     scene.add(body)
 
@@ -349,6 +367,7 @@ export function Arena(props: Props) {
     laser.frustumCulled = false
     scene.add(laser)
     const heading = new THREE.ArrowHelper(up, new THREE.Vector3(), 0.72, 0xffb85d, 0.18, 0.105)
+    heading.visible = !closeUp
     scene.add(heading)
     const clock = new THREE.Clock()
     let phase = 0
@@ -363,7 +382,7 @@ export function Arena(props: Props) {
       const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
       if (model !== selectedModel || model === 'custom' && selectedFile !== localFile) selectModel(model, mechForm, localFile)
       const currentLayout = state?.layout ?? 'warehouse'
-      if (layout !== currentLayout) {
+      if (!closeUp && layout !== currentLayout) {
         releaseGeometry(blocks)
         blocks.clear()
         world.layouts[currentLayout].forEach((box) => addBlock(blocks, box))
@@ -407,7 +426,7 @@ export function Arena(props: Props) {
         focus = focusModel
         resetCamera()
       }
-      const truth = state?.truth ?? world.start
+      const truth = closeUp ? benchPose : state?.truth ?? world.start
       const dt = Math.min(clock.getDelta(), 0.05)
       const blend = run !== state?.run ? 1 : 1 - Math.exp(-19 * dt)
       run = state?.run
@@ -476,7 +495,7 @@ export function Arena(props: Props) {
       orbit.dispose()
       releaseGeometry(scene)
       heading.dispose()
-      gridMaterial.dispose()
+      gridMaterial?.dispose()
       rayMaterial.dispose()
       sun.dispose()
       renderer.dispose()

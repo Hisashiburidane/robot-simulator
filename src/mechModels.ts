@@ -15,6 +15,20 @@ const lerp = THREE.MathUtils.lerp
 type ProfilePoint = [number, number]
 type Skin = Record<'armor' | 'trim' | 'frame' | 'mechanism' | 'glass' | 'light', THREE.MeshStandardMaterial>
 
+function attachmentMaterials() {
+  const coat = (color: number, metalness = 0.24) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.48 })
+  return {
+    ceramic: coat(0xdce2df),
+    titanium: coat(0x80929b, 0.6),
+    bronze: coat(0xd17436),
+    cyan: coat(0x278f9b),
+    violet: coat(0x6c62ab),
+    yellow: coat(0xe2b756),
+    charge: new THREE.MeshStandardMaterial({ color: 0xd6b9ff, emissive: 0xb383ff, emissiveIntensity: 1.1 }),
+    warning: new THREE.MeshStandardMaterial({ color: 0xff9b4f, emissive: 0xe75a27, emissiveIntensity: 1.25 }),
+  }
+}
+
 function skin(armor: number, trim: number, glass: number, light: number): Skin {
   return {
     armor: new THREE.MeshStandardMaterial({ color: armor, roughness: 0.54, metalness: 0.27 }),
@@ -92,7 +106,7 @@ function exhaust(parent: THREE.Group, color: Skin, x: number, y: number, z: numb
   ellipse(parent, color.light, radius * 0.49, 0.006, x - 0.046, y, z)
 }
 
-function buildVariable(model: THREE.Group, color: Skin) {
+function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof attachmentMaterials>) {
   const fuselage = mount(model)
   shell(fuselage, color.frame, [[-0.39, -0.16], [0.26, -0.14], [0.57, -0.051], [0.57, 0.051], [0.26, 0.14], [-0.39, 0.16]], 0.09, 0, -0.059, 0)
   shell(fuselage, color.armor, [[-0.31, -0.135], [0.075, -0.166], [0.37, -0.09], [0.63, 0], [0.37, 0.09], [0.075, 0.166], [-0.31, 0.135]], 0.093, 0, 0.018, 0)
@@ -122,65 +136,100 @@ function buildVariable(model: THREE.Group, color: Skin) {
     halo.castShadow = false
   }
 
-  const superPack = mount(fuselage, -0.28, 0.13)
+  const superPack = mount(fuselage, -0.33, 0.17)
   superPack.name = 'super-pack'
   const pods = [-1, 1].map((side) => {
-    const pod = mount(superPack, 0, 0, side * 0.235)
-    block(pod, color.mechanism, 0.28, 0.045, 0.20, 0, -0.026, -side * 0.055)
-    ellipse(pod, color.armor, 0.086, 0.37, -0.07, 0.01, 0, 0.10)
-    ellipse(pod, color.frame, 0.103, 0.081, -0.25, 0.01, 0, 0.11)
-    const glow = ellipse(pod, color.light, 0.076, 0.015, -0.299, 0.01, 0)
-    const marker = block(pod, color.frame, 0.10, 0.017, 0.056, -0.034, 0.097, 0)
+    const pod = mount(superPack, 0, 0, side * 0.275)
+    block(pod, pack.titanium, 0.40, 0.045, 0.22, 0.06, -0.034, -side * 0.09)
+    shell(pod, pack.ceramic, [[-0.34, -0.115], [0.12, -0.126], [0.29, -0.073], [0.34, 0], [0.26, 0.086],
+      [0.105, 0.129], [-0.34, 0.115]], 0.175, 0, -0.035, 0)
+    block(pod, pack.bronze, 0.052, 0.021, 0.208, 0.104, 0.146, 0)
+    for (const x of [-0.24, -0.177, -0.114, -0.051]) {
+      block(pod, color.frame, 0.038, 0.014, 0.092, x, 0.148, 0)
+    }
+    ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
+    ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
+    const glow = ellipse(pod, color.light, 0.094, 0.014, -0.449, 0.055, 0)
+    const marker = block(pod, color.frame, 0.085, 0.025, 0.060, -0.275, 0.155, side * 0.068)
     return { glow, marker }
   })
-  const fold = mount(fuselage, -0.18, 0.235)
+  const fold = mount(fuselage, -0.62, 0.16)
   fold.name = 'fold-booster'
-  shell(fold, color.frame, [[-0.27, -0.072], [0.065, -0.079], [0.15, 0], [0.065, 0.079], [-0.27, 0.072]], 0.098, 0, 0, 0)
-  block(fold, color.armor, 0.33, 0.038, 0.11, -0.061, 0.095, 0)
-  const gauge = [-0.15, -0.086, -0.022, 0.042].map((x) =>
-    block(fold, color.mechanism, 0.048, 0.019, 0.080, x, 0.116, 0))
+  block(fold, pack.titanium, 0.41, 0.045, 0.124, 0.18, -0.018, 0)
+  shell(fold, color.frame, [[-0.28, -0.108], [-0.075, -0.153], [0.16, -0.132], [0.205, -0.071], [0.205, 0.071],
+    [0.16, 0.132], [-0.075, 0.153], [-0.28, 0.108]], 0.12, 0, 0, 0)
+  for (const side of [-1, 1]) {
+    block(fold, pack.violet, 0.335, 0.067, 0.054, -0.06, 0.077, side * 0.118)
+  }
+  ellipse(fold, pack.violet, 0.092, 0.036, -0.29, 0.065, 0)
+  ellipse(fold, color.glass, 0.065, 0.012, -0.313, 0.065, 0)
+  const gauge = [-0.199, -0.117, -0.035, 0.047].map((x) =>
+    block(fold, pack.violet, 0.067, 0.023, 0.105, x, 0.126, 0))
 
   const tornado = mount(fuselage)
   tornado.name = 'tornado-pack'
   const nacelles = [-1, 1].map((side) => {
     const pivot = mount(tornado, -0.12, 0.06, side * 0.43)
     pivot.name = side < 0 ? 'tornado-left-nacelle' : 'tornado-right-nacelle'
-    for (const offset of [-0.05, 0.05]) {
-      ellipse(pivot, color.armor, 0.057, 0.31, -0.035, 0, offset, 0.065)
-      ellipse(pivot, color.frame, 0.054, 0.026, 0.13, 0, offset)
-      exhaust(pivot, color, -0.186, 0, offset, 0.052)
+    block(tornado, pack.titanium, 0.18, 0.071, 0.32, -0.12, 0.06, side * 0.29)
+    const joint = surface(pivot, new THREE.CylinderGeometry(0.101, 0.101, 0.034, 16), pack.titanium, 0, 0, side * 0.15)
+    joint.rotation.x = halfTurn
+    for (const offset of [-0.065, 0.065]) {
+      ellipse(pivot, pack.cyan, 0.071, 0.48, -0.029, 0, offset, 0.087)
+      ellipse(pivot, color.frame, 0.062, 0.031, 0.225, 0, offset)
+      exhaust(pivot, color, -0.287, 0, offset, 0.066)
+      block(pivot, pack.ceramic, 0.21, 0.02, 0.055, 0.021, 0.079, offset)
     }
-    block(pivot, color.trim, 0.27, 0.025, 0.157, -0.038, 0.06, 0)
+    block(pivot, pack.cyan, 0.34, 0.04, 0.14, -0.053, 0.057, 0)
+    block(pivot, pack.yellow, 0.052, 0.021, 0.18, -0.156, 0.085, 0)
     return pivot
   })
 
   const armored = mount(fuselage, 0.04, 0.05)
   armored.name = 'armored-pack'
   const panels = [-1, 1].map((side) => {
-    const hinge = mount(armored, 0, 0.069, side * 0.255)
+    const hinge = mount(armored, 0, 0.082, side * 0.39)
     hinge.name = side < 0 ? 'armored-left-panel' : 'armored-right-panel'
-    block(armored, color.frame, 0.38, 0.11, 0.15, 0, 0.015, side * 0.18)
-    block(hinge, color.armor, 0.39, 0.041, 0.14, 0, 0.015, -side * 0.066)
-    const light = block(hinge, color.mechanism, 0.063, 0.016, 0.04, 0.12, 0.044, -side * 0.062)
+    shell(armored, pack.titanium, [[-0.31, -0.121], [0.165, -0.13], [0.3, -0.059], [0.25, 0.11], [-0.265, 0.145]],
+      0.12, 0, -0.014, side * 0.262)
+    block(armored, color.frame, 0.344, 0.027, 0.121, -0.055, 0.112, side * 0.235)
+    shell(hinge, pack.ceramic, [[-0.3, -0.087], [0.162, -0.105], [0.26, -0.049], [0.195, 0.077], [-0.25, 0.111]],
+      0.050, 0, 0.051, -side * 0.102)
+    block(hinge, pack.bronze, 0.375, 0.023, 0.062, -0.025, 0.114, -side * 0.095)
+    for (const x of [-0.21, -0.098, 0.014]) {
+      block(hinge, pack.titanium, 0.085, 0.025, 0.05, x, 0.107, -side * 0.163)
+    }
+    const light = block(hinge, color.frame, 0.056, 0.022, 0.047, 0.174, 0.107, -side * 0.087)
     return { hinge, light, side, name: side < 0 ? 'left' : 'right' } as const
   })
 
   const speakerPods = [-1, 1].map((side) => {
     const name = side < 0 ? 'left' : 'right'
-    const pod = mount(fuselage, 0.015, 0.085, side * 0.59)
+    const pod = mount(fuselage, -0.155, 0.13, side * 0.685)
     pod.name = `fold-speaker-${name}`
-    block(pod, color.frame, 0.20, 0.095, 0.135, 0, 0, 0)
-    const grille = ellipse(pod, color.mechanism, 0.044, 0.011, 0.108, 0, 0)
+    block(pod, pack.titanium, 0.19, 0.035, 0.179, 0, -0.02, -side * 0.088)
+    shell(pod, pack.yellow, [[-0.19, -0.079], [0.09, -0.098], [0.175, -0.037], [0.175, 0.04],
+      [0.085, 0.098], [-0.19, 0.079]], 0.112, 0, 0, 0)
+    block(pod, color.frame, 0.24, 0.013, 0.132, -0.029, 0.121, 0)
+    for (const x of [-0.124, -0.087, -0.05, -0.013, 0.024, 0.061]) {
+      block(pod, pack.titanium, 0.012, 0.011, 0.103, x, 0.132, 0)
+    }
+    const grille = block(pod, color.mechanism, 0.065, 0.015, 0.073, -0.012, 0.143, side * 0.012)
     return { pod, grille, name } as const
   })
 
   const radar = mount(fuselage, -0.2, 0.15)
   radar.name = 'rvf-radar'
-  const mast = block(radar, color.mechanism, 0.039, 0.14, 0.045, 0, 0.07, 0)
+  const mast = block(radar, pack.titanium, 0.082, 0.14, 0.11, 0, 0.07, 0)
   const turntable = mount(radar, 0, 0.04)
   turntable.name = 'rvf-radar-turntable'
-  surface(turntable, new THREE.CylinderGeometry(0.13, 0.158, 0.043, 12), color.armor, 0, 0, 0)
-  const direction = block(turntable, color.trim, 0.126, 0.014, 0.05, 0.048, 0.029, 0)
+  surface(turntable, new THREE.CylinderGeometry(0.195, 0.204, 0.037, 32), color.frame, 0, 0, 0)
+  surface(turntable, new THREE.CylinderGeometry(0.178, 0.207, 0.047, 32), pack.ceramic, 0, 0.034, 0)
+  surface(turntable, new THREE.RingGeometry(0.147, 0.162, 32), pack.cyan, 0, 0.059, 0).rotation.x = -halfTurn
+  for (const side of [-1, 1]) {
+    block(turntable, pack.cyan, 0.183, 0.015, 0.025, 0.012, 0.058, side * 0.066)
+  }
+  const direction = block(turntable, color.trim, 0.144, 0.016, 0.040, 0.065, 0.060, 0)
 
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
@@ -216,12 +265,12 @@ function buildVariable(model: THREE.Group, color: Skin) {
     for (const { glow, marker } of pods) {
       glow.visible = rpm > 100
       glow.scale.set(1, 0.4 + rpm / 20_000, 0.4 + rpm / 20_000)
-      marker.material = effects?.super?.state === 'overheated' ? color.trim : rpm > 100 ? color.light : color.frame
+      marker.material = effects?.super?.state === 'overheated' ? pack.warning : rpm > 100 ? color.light : color.frame
     }
     fold.visible = effects?.fold?.mounted ?? false
     const charged = Math.ceil((effects?.fold?.progress ?? 0) * gauge.length)
-    gauge.forEach((light, index) => { light.material = index < charged ? color.light
-      : index === 0 && effects?.fold?.phase === 'checking' ? color.trim : color.mechanism })
+    gauge.forEach((light, index) => { light.material = index < charged ? pack.charge
+      : index === 0 && effects?.fold?.phase === 'checking' ? color.trim : pack.violet })
     tornado.visible = effects?.tornado?.mounted ?? false
     nacelles.forEach((pivot, index) => {
       // Three.js local +Z points right, opposite to the ROS pitch axis.
@@ -231,7 +280,7 @@ function buildVariable(model: THREE.Group, color: Skin) {
     for (const { hinge, light, side, name } of panels) {
       const panel = effects?.armored?.[name]
       hinge.rotation.x = side * (panel?.opening ?? 0) * 1.45
-      light.material = panel?.state === 'jammed' ? color.trim : color.mechanism
+      light.material = panel?.state === 'jammed' ? pack.warning : color.frame
     }
     for (const { pod, grille, name } of speakerPods) {
       const reading = effects?.speakers?.[name]
@@ -319,7 +368,8 @@ export function createMech(id: LocalMechId, form: MechForm) {
   const model = new THREE.Group()
   const variable = id === 'variable'
   const color = variable ? skin(0x396e7a, 0xf0b266, 0x153c51, 0x72eed5) : skin(0xb7b8a7, 0x4b5f53, 0x112426, 0xffbd66)
-  const animate = variable ? buildVariable(model, color) : buildHeavy(model, color)
+  const attachments = variable ? attachmentMaterials() : undefined
+  const animate = attachments ? buildVariable(model, color, attachments) : buildHeavy(model, color)
   const flightTarget = { robot: 0, hybrid: 0.5, fighter: 1 }
   let flight = flightTarget[form]
   let gait = 0
@@ -337,6 +387,7 @@ export function createMech(id: LocalMechId, form: MechForm) {
         if (object instanceof THREE.Mesh) object.geometry.dispose()
       })
       Object.values(color).forEach((material) => material.dispose())
+      if (attachments) Object.values(attachments).forEach((material) => material.dispose())
     },
   }
 }

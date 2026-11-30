@@ -59,9 +59,9 @@
 
 ## 机甲附件实验
 
-打开默认端口 5175 的工作台，进入 **ROS 学习 → 机甲附件**。在 3D 视图下选择 Super Pack、Fold Booster、Tornado Pack、Armored Pack、Fold Speakers 或 RVF‑25 侦察套件。操作卡可直接执行或将完整命令填入终端编辑。展开配装的「接口」可以查看完整名称和类型。终端可用 `ros2 service list -t`、`ros2 topic list -t` 和 `ros2 action list -t` 发现接口，配装接口默认以 `/puppypi/sim/mech/` 开头。 [打开 ROS 学习工作台](http://127.0.0.1:5175)
+打开默认端口 5175 的工作台，进入 **ROS 学习 → 机甲附件**。在 3D 视图上方选择 Super Pack、Fold Booster、Tornado Pack、Armored Pack、Fold Speakers 或 RVF‑25 侦察套件。操作卡可直接执行或将完整命令填入终端编辑。展开配装的「接口」可以查看完整名称和类型。终端可用 `ros2 service list -t`、`ros2 topic list -t` 和 `ros2 action list -t` 发现接口，配装接口默认以 `/puppypi/sim/mech/` 开头。 [打开 ROS 学习工作台](http://127.0.0.1:5175)
 
-3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。实验台的 Super、Tornado 和 Armored 共用主挂架。`sim/mech/packs` 发布当前组合。
+3D 装配台使用通用可变战机和项目内建模的六套配件。点击「预览装配」可从当前视角查看所选配件和预设姿态。返回「ROS 实况」后，装卸、开合、旋转和指示灯由模拟器反馈驱动，工具栏显示所选配件是否安装。实验台的 Super、Tornado 和 Armored 共用主挂架。`sim/mech/packs` 发布当前组合。
 
 ### Super Pack 过热与恢复
 

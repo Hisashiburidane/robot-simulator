@@ -120,11 +120,7 @@ function App() {
       {sim.error && <Alert type="error" showIcon message={sim.error} />}
       {!sim.replay && learningMode && <div hidden={workspace !== 'learning'}>
         <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready}
-          visible={workspace === 'learning'} mechPreview={<div className="viewport learning-mech-preview">
-            <Arena state={state} showScan={false} cameraReset={0} focusModel={0} closeUp
-              model="variable" mechForm="fighter" localYaw={0} puppy={sim.puppy} mechEffects={sim.mech} />
-            <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
-          </div>} /></Panel>
+          visible={workspace === 'learning'} mechEffects={sim.mech ?? sim.puppy?.mech} /></Panel>
       </div>}
       {!sim.replay && <div hidden={workspace !== 'ros'} className="ros-workspace">
         <Panel icon="lab" title="ROS 接口与消息"><RosConsole /></Panel>

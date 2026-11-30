@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Button from 'antd/es/button'
 import Input from 'antd/es/input'
 import Segmented from 'antd/es/segmented'
 import { commandText, type FeedbackBinding, type LearningCatalog, type TerminalEvent, type TerminalRequest } from './learning'
 import { bridgeUrl, learningSocket, type MechEffects, type Scan } from './protocol'
 import { SpeakerMonitor } from './SpeakerMonitor'
+import { MechPreview } from './MechPreview'
 
 type Entry = { id: string; command: string; stdout: string; stderr: string; status: string }
 type Point = { x: number; y: number }
@@ -165,8 +166,8 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
   </section>
 }
 
-export function LearningLab({ run, paused, simulatorReady, visible, mechPreview }: {
-  run?: number; paused?: boolean; simulatorReady: boolean; visible: boolean; mechPreview?: ReactNode
+export function LearningLab({ run, paused, simulatorReady, visible, mechEffects }: {
+  run?: number; paused?: boolean; simulatorReady: boolean; visible: boolean; mechEffects?: MechEffects
 }) {
   const socketRef = useRef<WebSocket | null>(null)
   const idSequence = useRef(0)
@@ -286,9 +287,9 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
     </div>
     <div className="learning-grid">
       <div className="learning-devices">
-        {visible && activeScene?.id === 'mech' && mechPreview}
         {activeScene?.sections && <Segmented aria-label="机甲附件类型" value={activeSection?.id} onChange={setSectionId}
           options={activeScene.sections.map(({ id, label }) => ({ value: id, label }))} />}
+        {visible && activeScene?.id === 'mech' && <MechPreview section={activeSection?.id} effects={mechEffects} />}
         {activeSection && <div className="learning-mech-feedback">{feedbackCards}</div>}
         {activeSection?.id === 'super' && <p className="learning-hint">过热后将功率设为 0%，等温度降到 45 °C 或以下，再清除保护并重试。</p>}
         {activeSection?.id === 'fold' && <div className="ros-inline">
