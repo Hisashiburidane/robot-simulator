@@ -5,11 +5,15 @@ import random
 from dataclasses import dataclass
 from math import acos, atan2, ceil, cos, isfinite, pi, sin, tan
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Mapping
+from xml.etree import ElementTree
 
 from sim.engine import Planar, header
 
 MODEL_PATH = Path(__file__).resolve().parents[1] / "models/puppypi/puppypi.urdf"
+ARM_MODEL_PATH = MODEL_PATH.with_name("arm.urdf")
+BUMPER_MODEL_PATH = MODEL_PATH.with_name("bumper.urdf")
 LEGS = ("fl", "fr", "rl", "rr")
 JOINT_NAMES = tuple(f"{leg}_{joint}" for leg in LEGS for joint in ("hip", "knee"))
 ARM_JOINT_NAMES = ("arm_base_joint", "arm_shoulder_joint", "arm_elbow_joint")
@@ -101,7 +105,8 @@ def _sensor_world_pose(physics: "PyBulletBackend", mount: SensorMount):
 class PyBulletBackend:
     """CPU-only rigid-body backend. It deliberately does not start a GUI."""
 
-    def __init__(self, *, time_step: float = 0.02, gravity: float = -9.81, terrain: str = "flat"):
+    def __init__(self, *, time_step: float = 0.02, gravity: float = -9.81, terrain: str = "flat",
+                 with_arm: bool = False, with_bumper: bool = False, fixed_base: bool = False):
         try:
             import pybullet as bullet
             import pybullet_data
@@ -115,6 +120,9 @@ class PyBulletBackend:
         self.time_step = time_step
         self.gravity = gravity
         self.terrain = terrain
+        self.with_arm = with_arm
+        self.with_bumper = with_bumper
+        self.fixed_base = fixed_base
         self.robot_id = None
         self.joint_indices: dict[str, int] = {}
         self.arm_joint_indices: dict[str, int] = {}
@@ -125,7 +133,11 @@ class PyBulletBackend:
         self.gripper_opening = 0.074
         self.grasped_body = None
         self.grasp_constraint = None
-        self.reset(RobotDescription(), Planar())
+        try:
+            self.reset(RobotDescription(), Planar())
+        except Exception:
+            self.close()
+            raise
 
     def reset(self, description: RobotDescription, initial_pose: Planar) -> None:
         b, client = self.bullet, self.client
@@ -139,9 +151,8 @@ class PyBulletBackend:
         b.loadURDF("plane.urdf", physicsClientId=client)
         self._add_terrain()
         pose = b.getQuaternionFromEuler((0, 0, initial_pose.yaw))
-        self.robot_id = b.loadURDF(str(description.urdf), (initial_pose.x, initial_pose.y, 0.30), pose,
-                                   useFixedBase=False, flags=b.URDF_USE_INERTIA_FROM_FILE,
-                                   physicsClientId=client)
+        position = (initial_pose.x, initial_pose.y, 0.30)
+        self.robot_id = self._load_robot(description, position, pose)
         self.joint_indices = {}
         self.arm_joint_indices = {}
         self.gripper_joint_indices = {}
@@ -168,9 +179,31 @@ class PyBulletBackend:
         if missing:
             raise ValueError(f"robot description is missing joints: {', '.join(sorted(missing))}")
         missing_arm = set(ARM_JOINT_NAMES) - self.arm_joint_indices.keys()
-        if (missing_arm or len(self.gripper_joint_indices) != 2 or len(self.gripper_link_indices) != 2
-                or self.gripper_base_index < 0 or self.touch_link_index < 0):
+        if (self.with_arm and (missing_arm or len(self.gripper_joint_indices) != 2
+                or len(self.gripper_link_indices) != 2 or self.gripper_base_index < 0)):
             raise ValueError("robot description is missing arm/gripper joints or links")
+        if self.with_bumper and self.touch_link_index < 0:
+            raise ValueError("robot description is missing the touch bumper link")
+        for index in self.gripper_joint_indices.values():
+            b.resetJointState(self.robot_id, index, 0.035, physicsClientId=client)
+
+    def _load_robot(self, description: RobotDescription, position, orientation) -> int:
+        b = self.bullet
+        options = {"useFixedBase": self.fixed_base, "flags": b.URDF_USE_INERTIA_FROM_FILE,
+                   "physicsClientId": self.client}
+        if description.urdf != MODEL_PATH or not (self.with_arm or self.with_bumper):
+            return b.loadURDF(str(description.urdf), position, orientation, **options)
+
+        # Attach accessories to the built-in robot without duplicating its chassis and legs.
+        model = ElementTree.parse(MODEL_PATH)
+        if self.with_arm:
+            model.getroot().extend(ElementTree.parse(ARM_MODEL_PATH).getroot())
+        if self.with_bumper:
+            model.getroot().extend(ElementTree.parse(BUMPER_MODEL_PATH).getroot())
+        with TemporaryDirectory(prefix="puppypi-") as directory:
+            path = Path(directory) / MODEL_PATH.name
+            model.write(path, encoding="utf-8", xml_declaration=True)
+            return b.loadURDF(str(path), position, orientation, **options)
 
     def _add_terrain(self) -> None:
         b, client = self.bullet, self.client
@@ -207,14 +240,11 @@ class PyBulletBackend:
             self.bullet.setJointMotorControl2(self.robot_id, index, self.bullet.POSITION_CONTROL,
                 targetPosition=target, force=3.0, maxVelocity=2.0, physicsClientId=self.client)
         finger_position = max(0.0, min(0.035, (self.gripper_opening - 0.004) / 2))
-        for name, index in self.gripper_joint_indices.items():
-            target = float(joint_targets_rad.get(name, finger_position))
+        for index in self.gripper_joint_indices.values():
             self.bullet.setJointMotorControl2(self.robot_id, index, self.bullet.POSITION_CONTROL,
-                targetPosition=target, force=2.0, maxVelocity=0.08, physicsClientId=self.client)
+                targetPosition=finger_position, force=2.0, maxVelocity=0.08, physicsClientId=self.client)
         self.bullet.stepSimulation(physicsClientId=self.client)
-        if self.gripper_opening > 0.03:
-            self.release_grasp()
-        else:
+        if self.gripper_joint_indices:
             self._capture_grasp()
 
     def arm_target(self, x: float, y: float, z: float) -> Mapping[str, float]:
@@ -246,6 +276,8 @@ class PyBulletBackend:
     def set_gripper_opening(self, opening_m: float) -> None:
         if not isfinite(opening_m) or not 0.004 <= opening_m <= 0.074:
             raise ValueError("gripper opening must be between 0.004 and 0.074 metres")
+        if opening_m > self.gripper_opening:
+            self.release_grasp()
         self.gripper_opening = opening_m
 
     def create_payload(self, position: tuple[float, float, float], *, size=0.025, mass=0.04) -> int:
@@ -264,7 +296,7 @@ class PyBulletBackend:
         return body
 
     def _capture_grasp(self) -> None:
-        if self.grasped_body is not None:
+        if self.grasped_body is not None or self.gripper_opening > 0.03:
             return
         b = self.bullet
         contacts = {}
@@ -283,7 +315,8 @@ class PyBulletBackend:
         body = candidates[0]
         link_state = b.getLinkState(self.robot_id, self.gripper_base_index,
                                      computeForwardKinematics=True, physicsClientId=self.client)
-        inverse_position, inverse_orientation = b.invertTransform(link_state[4], link_state[5])
+        # PyBullet expects the constraint in the link's inertial frame.
+        inverse_position, inverse_orientation = b.invertTransform(link_state[0], link_state[1])
         body_position, body_orientation = b.getBasePositionAndOrientation(body, physicsClientId=self.client)
         local_position, local_orientation = b.multiplyTransforms(
             inverse_position, inverse_orientation, body_position, body_orientation)
@@ -300,7 +333,7 @@ class PyBulletBackend:
 
     def touch_active(self) -> bool:
         """Return front bumper contact only; feet touching the floor are not touch events."""
-        return bool(self.bullet.getContactPoints(bodyA=self.robot_id,
+        return self.touch_link_index >= 0 and bool(self.bullet.getContactPoints(bodyA=self.robot_id,
             linkIndexA=self.touch_link_index, physicsClientId=self.client))
 
     def raycast(self, origins: list[tuple[float, float, float]], ends: list[tuple[float, float, float]]) -> list[dict]:
@@ -473,8 +506,6 @@ class PyBulletLidar:
 class PyBulletDeviceSuite:
     """Ray-based lidar/ultrasonic, rigid-body IMU, contacts and rendered RGB camera."""
 
-    # TODO(L4-03): Run the expanded physics regression against PyBullet in the existing container.
-
     def __init__(self, *, width=320, height=240, fov_degrees=60, seed=0,
                  errors: SensorErrorProfile | None = None,
                  mounts: Mapping[str, SensorMount] | None = None):
@@ -482,7 +513,8 @@ class PyBulletDeviceSuite:
             raise ValueError("invalid camera resolution or field of view")
         self.width, self.height, self.fov = width, height, fov_degrees
         self.errors = errors or SensorErrorProfile()
-        self.rng = random.Random(seed)
+        self.rng = random.Random()
+        self.camera_rng = random.Random()
         self.mounts = {**DEFAULT_SENSOR_MOUNTS, **(mounts or {})}
         unknown_mounts = set(self.mounts) - DEFAULT_SENSOR_MOUNTS.keys()
         if unknown_mounts:
@@ -490,15 +522,13 @@ class PyBulletDeviceSuite:
         if any(not isinstance(mount, SensorMount) for mount in self.mounts.values()):
             raise ValueError("each sensor mount must be a SensorMount")
         self.lidar = PyBulletLidar(errors=self.errors, rng=self.rng, mount=self.mounts["lidar"])
-        self.drift = {"lidar": 0.0, "imu_gyro": [0.0, 0.0, 0.0],
-                      "imu_acceleration": [0.0, 0.0, 0.0], "ultrasonic": 0.0}
-        self.last_linear_velocity = (0.0, 0.0, 0.0)
-        self.seed = seed
+        self.reset(seed)
 
     def reset(self, seed: int) -> None:
         self.seed = seed
         self.rng.seed(seed)
-        self.last_linear_velocity = (0.0, 0.0, 0.0)
+        self.camera_rng.seed(f"camera:{seed}")
+        self.last_imu_sample: tuple[int, tuple[float, float, float]] | None = None
         self.drift = {"lidar": 0.0, "imu_gyro": [0.0, 0.0, 0.0],
                       "imu_acceleration": [0.0, 0.0, 0.0], "ultrasonic": 0.0}
 
@@ -536,7 +566,7 @@ class PyBulletDeviceSuite:
     def sample(self, stamp_ns: int, physics: PyBulletBackend, *, camera=True) -> Mapping[str, dict]:
         b = physics.bullet
         truth = physics.ground_truth()
-        position, orientation = truth["position"], truth["orientation"]
+        position = truth["position"]
         header_doc = header(stamp_ns, "laser")
         dt = physics.time_step
         self.drift["lidar"] = self._walk(self.drift["lidar"],
@@ -552,12 +582,21 @@ class PyBulletDeviceSuite:
         ultrasonic_end = b.multiplyTransforms(ultrasonic_origin, ultrasonic_orientation,
             (4.0, 0.0, 0.0), (0, 0, 0, 1))[0]
         ultra = physics.raycast([ultrasonic_origin], [ultrasonic_end])[0]
-        linear = truth["linear_velocity"]
-        acceleration = tuple((linear[index] - self.last_linear_velocity[index]) / physics.time_step
-                             for index in range(3))
-        self.last_linear_velocity = linear
+        imu_position, imu_orientation = _sensor_world_pose(physics, self.mounts["imu"])
+        x, y, z = (imu_position[axis] - position[axis] for axis in range(3))
+        wx, wy, wz = truth["angular_velocity"]
+        tangential_velocity = (wy * z - wz * y, wz * x - wx * z, wx * y - wy * x)
+        imu_velocity = tuple(value + offset for value, offset in
+                             zip(truth["linear_velocity"], tangential_velocity))
+        acceleration = (0.0, 0.0, 0.0)
+        if self.last_imu_sample is not None:
+            previous_stamp, previous_velocity = self.last_imu_sample
+            elapsed = (stamp_ns - previous_stamp) / 1e9
+            if elapsed > 0:
+                acceleration = tuple((current - previous) / elapsed
+                                     for current, previous in zip(imu_velocity, previous_velocity))
+        self.last_imu_sample = (stamp_ns, imu_velocity)
         specific_force_world = (acceleration[0], acceleration[1], acceleration[2] - physics.gravity)
-        _, imu_orientation = _sensor_world_pose(physics, self.mounts["imu"])
         imu_orientation_inverse = (-imu_orientation[0], -imu_orientation[1],
                                    -imu_orientation[2], imu_orientation[3])
         specific_force_sensor = b.rotateVector(imu_orientation_inverse, specific_force_world)
@@ -597,7 +636,7 @@ class PyBulletDeviceSuite:
         result = {"/scan": scan, "/imu/data": imu, "/ultrasonic": ultrasonic,
                   "/touch": {"data": truth["touch"]}}
         if camera:
-            if self.rng.random() < self.errors.camera_dropout_probability:
+            if self.camera_rng.random() < self.errors.camera_dropout_probability:
                 return result
             eye, camera_orientation = _sensor_world_pose(physics, self.mounts["camera"])
             forward = b.rotateVector(camera_orientation, (0, 0, 1))
@@ -608,8 +647,10 @@ class PyBulletDeviceSuite:
             image = b.getCameraImage(self.width, self.height, view, projection,
                                      renderer=b.ER_TINY_RENDERER, physicsClientId=physics.client)
             rgba = bytes(image[2])
-            rgb = bytes(max(0, min(255, round(channel + self.rng.gauss(0, self.errors.camera_pixel_std))))
-                        for index, channel in enumerate(rgba) if index % 4 != 3)
+            rgb = bytes(channel for index, channel in enumerate(rgba) if index % 4 != 3)
+            if self.errors.camera_pixel_std:
+                rgb = bytes(max(0, min(255, round(channel + self.camera_rng.gauss(
+                    0, self.errors.camera_pixel_std)))) for channel in rgb)
             stamp = header(stamp_ns, "camera_optical_frame")
             result["/image_raw"] = {
                 "header": stamp, "height": self.height, "width": self.width,

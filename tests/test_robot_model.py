@@ -120,6 +120,19 @@ class PyBulletBackendTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SensorMount((0.0, 0.0), (0.0, 0.0, 0.0))
 
+    def test_imu_offset_measures_tangential_acceleration(self):
+        with PyBulletBackend(gravity=0) as physics:
+            centered = PyBulletDeviceSuite(mounts={"imu": SensorMount((0, 0, 0))})
+            offset = PyBulletDeviceSuite(mounts={"imu": SensorMount((0.2, 0, 0))})
+            for suite in (centered, offset):
+                suite.sample(20_000_000, physics, camera=False)
+            physics.bullet.resetBaseVelocity(physics.robot_id, angularVelocity=(0, 0, 1),
+                                             physicsClientId=physics.client)
+            center_imu = centered.sample(40_000_000, physics, camera=False)["/imu/data"]
+            offset_imu = offset.sample(40_000_000, physics, camera=False)["/imu/data"]
+            self.assertAlmostEqual(center_imu["linear_acceleration"]["y"], 0)
+            self.assertAlmostEqual(offset_imu["linear_acceleration"]["y"], 10, places=4)
+
     def test_camera_noise_is_repeatable_and_scene_geometry_occludes_view(self):
         with PyBulletBackend(gravity=0) as physics:
             clean_suite = PyBulletDeviceSuite(width=48, height=40, seed=17)
@@ -142,21 +155,36 @@ class PyBulletBackendTests(unittest.TestCase):
                 baseVisualShapeIndex=visual, basePosition=(1.0, 0, 0.79), physicsClientId=physics.client)
             after_occlusion = base64.b64decode(clean_suite.sample(60_000_000, physics)["/image_raw"]["data"])
             self.assertNotEqual(before_occlusion, after_occlusion)
+            dropout = PyBulletDeviceSuite(width=48, height=40, seed=17,
+                errors=SensorErrorProfile(camera_dropout_probability=1))
+            self.assertEqual(dropout.sample(20_000_000, physics),
+                             dropout.sample(20_000_000, physics, camera=False))
 
-    def test_touch_bumper_and_arm_gripper_contact_grasp_and_release(self):
-        with PyBulletBackend(gravity=0) as physics:
-            for _ in range(3):
-                physics.step({}, 0.02)
-            self.assertFalse(physics.touch_active(), "feet on the ground must not trigger the bumper")
+    def test_touch_tracks_bumper_contact_and_ignores_feet(self):
+        with FourLegRuntime(backend=PyBulletBackend(with_bumper=True)) as runtime:
+            for _ in range(60):
+                truth = runtime.advance()["ground_truth"]
+            physics = runtime.backend
+            suite = PyBulletDeviceSuite()
+            self.assertTrue(any(truth["foot_contacts"].values()))
+            self.assertFalse(suite.sample(runtime.stamp_ns, physics, camera=False)["/touch"]["data"])
             bullet = physics.bullet
+            bounds = bullet.getAABB(physics.robot_id, physics.touch_link_index, physicsClientId=physics.client)
+            center_y, center_z = ((bounds[0][i] + bounds[1][i]) / 2 for i in (1, 2))
             wall_shape = bullet.createCollisionShape(bullet.GEOM_BOX,
-                halfExtents=(0.02, 0.3, 0.2), physicsClientId=physics.client)
+                halfExtents=(0.02, 0.03, 0.02), physicsClientId=physics.client)
             wall = bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=wall_shape,
-                basePosition=(0.18, 0, 0.3), physicsClientId=physics.client)
-            for _ in range(3):
-                physics.step({}, 0.02)
-            self.assertTrue(physics.touch_active())
+                basePosition=(bounds[1][0] + 0.015, center_y, center_z), physicsClientId=physics.client)
+            # Observe collision detection before the solver can push the robot away.
+            bullet.performCollisionDetection(physicsClientId=physics.client)
+            self.assertTrue(suite.sample(runtime.stamp_ns, physics, camera=False)["/touch"]["data"])
             bullet.removeBody(wall, physicsClientId=physics.client)
+            bullet.performCollisionDetection(physicsClientId=physics.client)
+            self.assertFalse(suite.sample(runtime.stamp_ns, physics, camera=False)["/touch"]["data"])
+
+    def test_arm_gripper_contacts_carries_and_releases_payload(self):
+        with PyBulletBackend(with_arm=True, fixed_base=True, gravity=0) as physics:
+            bullet = physics.bullet
             targets = physics.arm_target(0.38, 0.04, 0.0)
             self.assertEqual(set(targets), {"arm_base_joint", "arm_shoulder_joint", "arm_elbow_joint"})
             for _ in range(100):
@@ -168,7 +196,10 @@ class PyBulletBackendTests(unittest.TestCase):
                 computeForwardKinematics=True, physicsClientId=physics.client)
             payload_position = bullet.multiplyTransforms(grip_link[4], grip_link[5],
                 (0.07, 0, 0), (0, 0, 0, 1))[0]
+            self.assertLess(math.dist(payload_position, (0.38, 0.04, 0.30)), 0.005)
             payload = physics.create_payload(tuple(payload_position), size=0.04)
+            physics.step(targets)
+            self.assertIsNone(physics.grasped_body)
             physics.set_gripper_opening(0.004)
             for _ in range(80):
                 physics.step(targets, 0.02)
@@ -182,8 +213,12 @@ class PyBulletBackendTests(unittest.TestCase):
                 physicsClientId=physics.client)[0]
             self.assertGreater(math.dist(held_before, held_after), 0.03)
             physics.set_gripper_opening(0.074)
-            physics.step(moved, 0.02)
+            bullet.setGravity(0, 0, -9.81, physicsClientId=physics.client)
+            for _ in range(30):
+                physics.step(moved)
             self.assertIsNone(physics.grasped_body)
+            released, _ = bullet.getBasePositionAndOrientation(payload, physicsClientId=physics.client)
+            self.assertLess(released[2], held_after[2] - 0.05)
             with self.assertRaises(ValueError):
                 physics.arm_target(1.0, 0.0, 0.0)
 

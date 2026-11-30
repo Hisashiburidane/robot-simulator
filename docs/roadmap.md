@@ -87,8 +87,10 @@ uv run python -m sim --steps 100
   `docker compose run --build --rm physics-test` 已在 ARM64 上通过。PyBullet 3.2.7 DIRECT 模式验证了 8 关节目标与反馈、碰撞接触、雷达、IMU、超声波与 RGB 图像。射线测得四级台阶高度为 0.06、0.12、0.18 和 0.24 米，坡面两点高差约 0.37 米。测试报告与指标见 `runs/physics-validation/`。 [容器用例](../validation/physics.json)
 - [ ] **L4-02** 把舵机和关节接口接到运动控制，用真机数据校准步态、延迟、转弯、打滑、承重和姿态限制。在需要时使用 `ros2_control` 的硬件接口。 [ros2_control 硬件组件](https://control.ros.org/jazzy/doc/ros2_control/hardware_interface/doc/hardware_components_userdoc.html) [代码入口](../sim/robot_model.py)
   `FourLegRuntime` 已接通速度、关节目标和反馈。PyBullet 在平地用双关节逆运动学驱动对角步态。六个各 10 秒的回归工况覆盖站立、前进、后退、左右转向和行进中停车。站立最大漂移 0.23 毫米，指令 ±0.20 m/s 时前进和后退实测分别为 0.214 和 −0.219 m/s。停车后的最大位移为 2.3 厘米。指令 ±0.50 rad/s 时左右转实测为 0.261 和 −0.278 rad/s，转弯时机身离起点最远约 0.48 米。两关节腿仅支持纵向摆动。下一步用真机记录核对舵机响应和打滑，并校准负载及姿态限制。 [步态与地形测量](../examples/physics_validation.py)
-- [ ] **L4-03** 提升选装设备的保真度。完善机械臂和夹爪的工作空间、接触与抓取。完善雷达、相机、IMU、超声波与触摸的真实输出，处理遮挡、安装变化、传感器漂移和环境干扰。 [代码入口](../sim/robot_model.py)
-  实现进展：`SensorErrorProfile` 为 PyBullet 雷达、IMU、超声波和 RGB 相机提供固定偏置、高斯噪声、偏置随机游走及丢点/丢帧；固定 seed 可重现，IMU 协方差反映白噪声方差。`SensorMount` 的 base_link 外参驱动雷达扫描平面、IMU 坐标变换、超声波射线和相机视角，并能导出对应 ROS 静态 TF 结构；TinyRenderer 按场景几何生成遮挡。URDF 加入简化的三关节机械臂、对夹爪和前置碰撞条；工作空间检查、双指接触抓取约束、释放和独立前触碰状态均有接口及回归用例。模型尺寸、相机噪声分布和传感器偏置未经真机标定。当前沙箱拒绝 Compose 访问 Docker socket，因此新增物理回归尚未运行，不能据此勾选任务。使用已构建物理镜像并挂载工作区源码运行 `docker compose -f compose.yaml -f compose.dev.yaml run --rm physics-test`；该命令不请求构建。
+- [x] **L4-03** 提升选装设备的保真度。完善机械臂和夹爪的工作空间、接触与抓取。完善雷达、相机、IMU、超声波与触摸的真实输出，处理遮挡、安装变化、传感器漂移和环境干扰。 [代码入口](../sim/robot_model.py)
+  `SensorErrorProfile` 为雷达、IMU 和超声波提供可复现的噪声与偏置漂移，并支持雷达丢点、相机像素噪声和丢帧。`SensorMount` 驱动传感器采样并导出 ROS 静态 TF 消息，IMU 加速度包含安装偏移的影响，相机按场景几何渲染遮挡。`with_arm` 启用三关节机械臂、工作空间校验和双指接触后抓取。`with_bumper` 启用独立于足端接触的前置触摸传感器。模型尺寸、噪声和接触参数均为仿真近似值。
+
+  ARM64 上复用既有物理镜像验证，13 项模型与传感器测试和固定步进指标均通过。默认模型左右转向的最大位移为 0.483 和 0.460 米，低于原有 0.60 米上限。运行 `docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps --pull never physics-test`，报告写入 `runs/physics-validation/`。
 - [ ] **L4-04** 补全真机迁移所需的附件与课程接口。包括动作文件、LED、点阵、蜂鸣器和语音模块，以及可选的视觉模型、手势识别和 ASR/TTS 适配。用支持的硬件和固件版本标注实测兼容性。 [代码入口](../sim/robot_model.py)
 
 ## L5 工程验证与交付

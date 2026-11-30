@@ -197,6 +197,14 @@ docker compose --profile physics run --build --rm physics-test
 
 报告写到 `runs/physics-validation/`。测试包含关节反馈、碰撞接触、雷达、IMU、超声波和 RGB 图像。`metrics.json` 记录射线测得的台阶与坡面高度，以及站立、前进、后退、左右转向和停车各 10 秒的实测结果。测试按位移、速度、倾斜和足端接触时间占比判定通过或失败。最新平地基准和待校准项目见 [路线图 L4-02](docs/roadmap.md#l4-机器人模型与硬件)。
 
+已有物理镜像时，可以挂载当前的 Python、URDF 和测试文件，直接运行回归。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps --pull never physics-test
+```
+
+通过 `PyBulletBackend(with_arm=True, with_bumper=True)` 可启用两种附件，也可以单独启用。调用 `arm_target(x, y, z)` 将以 `base_link` 为原点的目标坐标（米）转换为关节角，再传给 `step()`。用 `set_gripper_opening()` 设置夹爪间距（米），两指接触同一个动态物体后可抓取，张开后释放。前置碰撞条的接触状态通过 `PyBulletDeviceSuite.sample()` 返回的 `/touch` 读取。附件和传感器误差配置属于独立 PyBullet 实验，工作台默认使用平面底盘。
+
 可在本机通过 `uv sync --extra physics` 安装。macOS/ARM 使用锁定的源码包，Docker 的 physics 目标预装 C/C++ 编译工具。连杆尺寸、惯量、接触参数和步态仍待真机校准。
 
 ## 原生 ROS 2 纯仿真联调
