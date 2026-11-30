@@ -6,6 +6,8 @@ change it. ROS topic and service discovery remains the authority on availability
 
 from typing import Literal, Protocol, TypedDict
 
+from sim.ros_names import RosNames
+
 
 class Endpoint(TypedDict):
     # Absolute graph name, or a parameter key relative to the owning node.
@@ -92,18 +94,17 @@ def feedback(topic, label, view, *path, unit=None) -> FeedbackBinding:
 
 
 class DeviceCatalog:
-    def catalog(self, profile: str, namespace: str) -> LearningCatalog:
+    def catalog(self, profile: str, namespace: str, *, remaps: dict[str, str] | None = None) -> LearningCatalog:
         if profile not in ("puppypi", "environment"):
             raise ValueError(f"unknown learning profile {profile}")
-        namespace = namespace.strip("/")
-        if namespace and any(not part.isascii() or not part.isidentifier() for part in namespace.split("/")):
-            raise ValueError("invalid ROS namespace")
-        prefix = f"/{namespace}" if namespace else ""
+        names = RosNames(namespace, remaps)
         devices: dict[str, DeviceDescription] = {}
+        registered: set[str] = set()
 
         def register(identity, label, **interfaces):
             for item in interfaces.values():
-                item["name"] = prefix + item["name"]
+                registered.add(item["name"])
+                item["name"] = names.resolve(item["name"])
             devices[identity] = {"id": identity, "label": label, "endpoints": list(interfaces.values())}
             return interfaces
 
@@ -139,6 +140,7 @@ class DeviceCatalog:
                feedback("/sim/humidity", "相对湿度", "number", "relative_humidity", unit="%")),
         ]
         if profile == "environment":
+            names.validate_endpoints(registered, require_known=False)
             return {"version": 1, "profile": profile, "devices": list(devices.values()), "scenes": scenes}
 
         light = register("light", "灯光",
@@ -246,4 +248,5 @@ class DeviceCatalog:
             ], feedback("/sim/gesture/recognized", "最近识别的手势", "text", "data"),
                feedback("/sim/actions/state", "动作状态", "text", "data")),
         ])
+        names.validate_endpoints(registered, require_known=False)
         return {"version": 1, "profile": profile, "devices": list(devices.values()), "scenes": scenes}

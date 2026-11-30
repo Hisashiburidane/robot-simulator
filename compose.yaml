@@ -119,6 +119,7 @@ services:
     init: true
     environment:
       PUPPYPI_LEARNING_NAMESPACE: ${PUPPYPI_LEARNING_NAMESPACE:-puppypi}
+      PUPPYPI_LEARNING_REMAPS: ${PUPPYPI_LEARNING_REMAPS:-}
       ROS_DOMAIN_ID: "59"
       ROS_LOCALHOST_ONLY: "1"
       RMW_IMPLEMENTATION: rmw_fastrtps_cpp
@@ -151,6 +152,7 @@ services:
     command: ["python", "-m", "sim.validation", "--manifest", "validation/learning.json", "--output", "runs/learning-validation"]
     environment:
       PUPPYPI_LEARNING_NAMESPACE: ${PUPPYPI_LEARNING_NAMESPACE:-puppypi}
+      PUPPYPI_LEARNING_REMAPS: ${PUPPYPI_LEARNING_REMAPS:-}
       PUPPYPI_LEARNING_WEB_PORT: ${PUPPYPI_LEARNING_WEB_PORT:-5175}
     volumes:
       - ./runs:/workspace/runs

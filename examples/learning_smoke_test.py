@@ -3,6 +3,7 @@
 import json
 from math import hypot
 import os
+import shlex
 from time import monotonic, sleep
 from urllib.request import urlopen
 
@@ -10,11 +11,13 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from sim.learning import DeviceCatalog
+from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 
 
 WEB = os.environ.get("PUPPYPI_LEARNING_TEST_HOST", "learning-web:5173")
 ORIGIN = "http://127.0.0.1:" + os.environ.get("PUPPYPI_LEARNING_WEB_PORT", "5175")
 NAMESPACE = os.environ.get("PUPPYPI_LEARNING_NAMESPACE", "puppypi").strip("/")
+native = RosNames(NAMESPACE, parse_remaps(os.getenv(REMAPS_ENV, ""))).resolve
 
 
 def send(socket, **packet):
@@ -82,7 +85,8 @@ def main():
         with urlopen(f"http://{WEB}/", timeout=5) as page:
             assert '<div id="root">' in page.read().decode()
         send(terminal, op="catalog", id="catalog")
-        check_catalog(wait(terminal, lambda packet: packet["op"] == "catalog")["catalog"])
+        catalog = wait(terminal, lambda packet: packet["op"] == "catalog")["catalog"]
+        check_catalog(catalog)
         # Keep the lesson repeatable in a stack that may already have an open browser.
         virtual_call(browser, "/sim/resume", {})
         virtual_call(browser, "/sim/configure", {"layout": "warehouse", "preset": "ideal"})
@@ -97,58 +101,59 @@ def main():
         assert f"{prefix}/puppypi_sim_adapter" in run_command(terminal, "nodes", "ros2 node list")
         for attempt in range(6):
             services = run_command(terminal, f"services-{attempt}", "ros2 service list")
-            if f"{prefix}/sim/patrol/enable" in services:
+            if native("/sim/patrol/enable") in services.splitlines():
                 break
             sleep(0.4)
         else:
             raise AssertionError(f"native learning service was not discovered: {services!r}")
         topics = run_command(terminal, "topics", "ros2 topic list -t")
-        assert f"{prefix}/sim/humidity [sensor_msgs/msg/RelativeHumidity]" in topics, topics
-        assert "relative_humidity: 0.5" in run_command(terminal, "default", f"ros2 topic echo --once {prefix}/sim/humidity")
-        run_command(terminal, "humidity", f"ros2 topic pub --once {prefix}/sim/environment/set_humidity std_msgs/msg/Float64 '{{data: 0.65}}'")
+        assert f"{native('/sim/humidity')} [sensor_msgs/msg/RelativeHumidity]" in topics, topics
+        assert "/clock [rosgraph_msgs/msg/Clock]" in topics.splitlines()
+        assert "relative_humidity: 0.5" in run_command(terminal, "default", f"ros2 topic echo --once {native('/sim/humidity')}")
+        run_command(terminal, "humidity", f"ros2 topic pub --once {native('/sim/environment/set_humidity')} std_msgs/msg/Float64 '{{data: 0.65}}'")
         observed(browser, "/sim/humidity", lambda msg: msg["relative_humidity"] == 0.65)
         virtual_call(browser, "/sim/fixtures", {"temperature": 30})
         send(browser, op="call_service", service="/sim/fixtures", args={"temperature": 26, "humidity": 2}, id="invalid")
         assert not wait(browser, lambda packet: packet.get("id") == "invalid")["result"]
-        assert "temperature: 30.0" in run_command(terminal, "temperature", f"ros2 topic echo --once {prefix}/sim/temperature")
-        run_command(terminal, "lamp", f"ros2 topic pub --once {prefix}/sim/torch std_msgs/msg/Bool '{{data: true}}'")
+        assert "temperature: 30.0" in run_command(terminal, "temperature", f"ros2 topic echo --once {native('/sim/temperature')}")
+        run_command(terminal, "lamp", f"ros2 topic pub --once {native('/sim/torch')} std_msgs/msg/Bool '{{data: true}}'")
         observed(browser, "/sim/led/color", lambda msg: msg == {"r": 1, "g": 1, "b": 1, "a": 1})
 
-        run_command(terminal, "rgb", f"ros2 topic pub --once {prefix}/sim/led/set_color std_msgs/msg/ColorRGBA "
+        run_command(terminal, "rgb", f"ros2 topic pub --once {native('/sim/led/set_color')} std_msgs/msg/ColorRGBA "
                     "'{r: 1.0, g: 0.4, b: 0.0, a: 1.0}'")
         observed(browser, "/sim/led/color", lambda msg: msg == {"r": 1, "g": 0.4, "b": 0, "a": 1})
         columns = [0, 1, 128, 255] + [0] * 12
-        matrix = f"ros2 topic pub --once {prefix}/sim/matrix/set_columns std_msgs/msg/UInt8MultiArray"
+        matrix = f"ros2 topic pub --once {native('/sim/matrix/set_columns')} std_msgs/msg/UInt8MultiArray"
         run_command(terminal, "matrix", f"{matrix} '{{data: {columns}}}'")
         observed(browser, "/sim/matrix/columns", lambda msg: msg["data"] == columns)
-        readback = run_command(terminal, "matrix-read", f"ros2 topic echo --once {prefix}/sim/matrix/columns")
+        readback = run_command(terminal, "matrix-read", f"ros2 topic echo --once {native('/sim/matrix/columns')}")
         assert "- 128" in readback and "- 255" in readback, readback
-        run_command(terminal, "beep", f"ros2 topic pub --once {prefix}/sim/buzzer/beep std_msgs/msg/UInt16 '{{data: 880}}'")
+        run_command(terminal, "beep", f"ros2 topic pub --once {native('/sim/buzzer/beep')} std_msgs/msg/UInt16 '{{data: 880}}'")
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 880)
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 0)
-        wakeup = f"ros2 service call {prefix}/vocal_detect/enable_wakeup std_srvs/srv/SetBool"
+        wakeup = f"ros2 service call {native('/vocal_detect/enable_wakeup')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
-        run_command(terminal, "voice", f"ros2 topic pub --once {prefix}/sim/voice std_msgs/msg/String '{{data: temperature}}'")
+        run_command(terminal, "voice", f"ros2 topic pub --once {native('/sim/voice')} std_msgs/msg/String '{{data: temperature}}'")
         observed(browser, "/sim/speech", lambda msg: "30.0" in msg["data"])
-        assert "30.0" in run_command(terminal, "speech", f"ros2 topic echo --once {prefix}/sim/speech")
-        asr = f"ros2 topic pub --once {prefix}/sim/speech/asr_result std_msgs/msg/String"
+        assert "30.0" in run_command(terminal, "speech", f"ros2 topic echo --once {native('/sim/speech')}")
+        asr = f"ros2 topic pub --once {native('/sim/speech/asr_result')} std_msgs/msg/String"
         run_command(terminal, "asr", f"{asr} '{{data: 温度}}'")
         observed(browser, "/sim/speech/heard", lambda msg: msg["data"] == "温度")
         # A new direct speech command must reach synthesizers as an event.
-        say = f"ros2 topic pub --once {prefix}/sim/speech/say std_msgs/msg/String"
+        say = f"ros2 topic pub --once {native('/sim/speech/say')} std_msgs/msg/String"
         run_command(terminal, "say", f"{say} '{{data: model-adapter-check}}'")
         observed(browser, "/sim/speech/tts_request", lambda msg: msg["data"] == "model-adapter-check")
 
         file_action = os.environ.get("PUPPYPI_LEARNING_TEST_ACTION")
         expected_action = file_action or "foot_reach"
-        list_actions = f"ros2 service call {prefix}/sim/actions/list std_srvs/srv/Trigger '{{}}'"
+        list_actions = f"ros2 service call {native('/sim/actions/list')} std_srvs/srv/Trigger '{{}}'"
         assert expected_action in run_command(terminal, "list-actions", list_actions)
-        start_action = f"ros2 topic pub --once {prefix}/sim/actions/run std_msgs/msg/String"
+        start_action = f"ros2 topic pub --once {native('/sim/actions/run')} std_msgs/msg/String"
         run_command(terminal, "run-action", f"{start_action} '{{data: {expected_action}}}'")
         observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"running: {expected_action}")
         observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) > 0.1)
         observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"completed: {expected_action}")
-        cancel_action = f"ros2 service call {prefix}/sim/actions/cancel std_srvs/srv/Trigger '{{}}'"
+        cancel_action = f"ros2 service call {native('/sim/actions/cancel')} std_srvs/srv/Trigger '{{}}'"
         if file_action:
             run_command(terminal, "restart-action", f"{start_action} '{{data: {file_action}}}'")
             observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"running: {file_action}")
@@ -158,13 +163,13 @@ def main():
             observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) < 0.01)
 
         initial = observed(browser, "/sim/state", lambda msg: msg["layout"] == "warehouse")["truth"]
-        run_command(terminal, "move", f"ros2 topic pub --once {prefix}/cmd_vel geometry_msgs/msg/Twist '{{linear: {{x: 0.25}}}}'")
+        run_command(terminal, "move", f"ros2 topic pub --once {native('/cmd_vel')} geometry_msgs/msg/Twist '{{linear: {{x: 0.25}}}}'")
         observed(browser, "/sim/state", lambda msg: hypot(msg["truth"]["x"]-initial["x"], msg["truth"]["y"]-initial["y"]) > 0.025)
 
-        patrol = f"ros2 service call {prefix}/sim/patrol/enable std_srvs/srv/SetBool"
+        patrol = f"ros2 service call {native('/sim/patrol/enable')} std_srvs/srv/SetBool"
         premature = run_command(terminal, "premature", f"{patrol} '{{data: true}}'")
         assert "success=False" in premature, premature
-        loaded = run_command(terminal, "training", f"ros2 service call {prefix}/sim/training/load std_srvs/srv/Trigger '{{}}'")
+        loaded = run_command(terminal, "training", f"ros2 service call {native('/sim/training/load')} std_srvs/srv/Trigger '{{}}'")
         assert "success=True" in loaded, loaded
         start = observed(browser, "/sim/state", lambda msg: msg["layout"] == "training")["truth"]
         started = run_command(terminal, "patrol", f"{patrol} '{{data: true}}'")
@@ -173,13 +178,18 @@ def main():
         run_command(terminal, "stop", f"{patrol} '{{data: false}}'")
         observed(browser, "/sim/puppy", lambda msg: msg["skill"] == "idle")
         observed(browser, "/sim/state", lambda msg: not any(msg["velocity"].values()))
-        reloaded = run_command(terminal, "reload", f"ros2 service call {prefix}/sim/training/load std_srvs/srv/Trigger '{{}}'")
+        reloaded = run_command(terminal, "reload", f"ros2 service call {native('/sim/training/load')} std_srvs/srv/Trigger '{{}}'")
         assert "success=True" in reloaded, reloaded
         observed(browser, "/sim/state", lambda msg: msg["truth"] == start)
-        assert "relative_humidity: 0.5" in run_command(terminal, "reset-humidity", f"ros2 topic echo --once {prefix}/sim/humidity")
-        assert "angle_min:" in run_command(terminal, "scan", f"ros2 topic echo --once {prefix}/scan")
-        assert "distortion_model:" in run_command(terminal, "camera", f"ros2 topic echo --once {prefix}/camera_info")
-        vision = f"ros2 service call {prefix}/sim/vision/enable_color_detection std_srvs/srv/SetBool"
+        assert "relative_humidity: 0.5" in run_command(terminal, "reset-humidity", f"ros2 topic echo --once {native('/sim/humidity')}")
+        range_scene = next(entry for entry in catalog["scenes"] if entry["id"] == "range")
+        scan_command = next(item["argv"] for item in range_scene["operations"] if item["label"] == "读取扫描")
+        assert scan_command == ["ros2", "topic", "echo", "--once", native("/scan")], scan_command
+        scan = run_command(terminal, "scan", shlex.join(scan_command))
+        frame = f"{prefix.lstrip('/')}/laser" if prefix else "laser"
+        assert "angle_min:" in scan and f"frame_id: {frame}" in scan, scan
+        assert "distortion_model:" in run_command(terminal, "camera", f"ros2 topic echo --once {native('/camera_info')}")
+        vision = f"ros2 service call {native('/sim/vision/enable_color_detection')} std_srvs/srv/SetBool"
         run_command(terminal, "vision", f"{vision} '{{data: true}}'")
         observed(browser, "/sim/puppy", lambda msg: msg["skill"] == "color_detect")
         send(browser, op="subscribe", topic="/image_raw/compressed")
@@ -192,26 +202,26 @@ def main():
             report = json.loads(detection["data"])
             assert report["model"] == "rgb_threshold" and report["detections"][0]["label"] == "red_region", report
             read_detection = run_command(terminal, "model-result",
-                                         f"ros2 topic echo --once {prefix}/sim/vision/external_result")
+                                         f"ros2 topic echo --once {native('/sim/vision/external_result')}")
             assert "rgb_threshold" in read_detection, read_detection
-        gesture = f"ros2 service call {prefix}/sim/vision/enable_gesture std_srvs/srv/SetBool"
+        gesture = f"ros2 service call {native('/sim/vision/enable_gesture')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "gesture-enable", f"{gesture} '{{data: true}}'")
-        run_command(terminal, "gesture", f"ros2 topic pub --once {prefix}/sim/gesture std_msgs/msg/String '{{data: wave}}'")
+        run_command(terminal, "gesture", f"ros2 topic pub --once {native('/sim/gesture')} std_msgs/msg/String '{{data: wave}}'")
         observed(browser, "/sim/gesture/recognized", lambda msg: msg["data"] == "wave")
         observed(browser, "/sim/actions/state", lambda msg: msg["data"] == "completed: wave")
         run_command(terminal, "gesture-disable", f"{gesture} '{{data: false}}'")
 
-        send(terminal, op="execute", id="echo", command=f"ros2 topic echo {prefix}/sim/humidity")
+        send(terminal, op="execute", id="echo", command=f"ros2 topic echo {native('/sim/humidity')}")
         wait(terminal, lambda packet: packet["id"] == "echo" and packet["op"] == "output")
         send(terminal, op="interrupt", id="echo")
         assert wait(terminal, lambda packet: packet["id"] == "echo" and packet["op"] == "exit")["reason"] == "interrupted"
         send(terminal, op="execute", id="incomplete", command="ros2 topic pub --once")
         assert wait(terminal, lambda packet: packet["id"] == "incomplete")["op"] == "error"
         with connect_web("/learn") as other:
-            send(other, op="execute", id="orphan", command=f"ros2 topic echo {prefix}/sim/humidity")
+            send(other, op="execute", id="orphan", command=f"ros2 topic echo {native('/sim/humidity')}")
             wait(other, lambda packet: packet["id"] == "orphan" and packet["op"] == "output")
         for attempt in range(4):
-            info = run_command(terminal, f"subscriber-{attempt}", f"ros2 topic info {prefix}/sim/humidity")
+            info = run_command(terminal, f"subscriber-{attempt}", f"ros2 topic info {native('/sim/humidity')}")
             if "Subscription count: 0" in info:
                 break
         else:

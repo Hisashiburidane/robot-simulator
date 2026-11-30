@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed
 
 from sim.learning import DeviceCatalog
 from sim.protocol import GRAPH_NAME, message, typename
+from sim.ros_names import REMAPS_ENV, parse_remaps
 from sim.server import LOCAL_ORIGIN
 
 COMMAND_HELP = """ros2 node list
@@ -209,8 +210,7 @@ class TerminalSession:
                 await self.send("output", id=identifier, stream=stream, text=text)
 
 
-async def run(namespace):
-    catalog = DeviceCatalog().catalog("puppypi", namespace)
+async def run(catalog):
     slots = asyncio.Semaphore(8)
 
     async def client(socket):
@@ -233,4 +233,10 @@ async def run(namespace):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--namespace", default="puppypi")
-    asyncio.run(run(parser.parse_args().namespace))
+    parser.add_argument("--remaps", default=os.getenv(REMAPS_ENV, ""))
+    args = parser.parse_args()
+    try:
+        catalog = DeviceCatalog().catalog("puppypi", args.namespace, remaps=parse_remaps(args.remaps))
+    except ValueError as error:
+        parser.error(str(error))
+    asyncio.run(run(catalog))

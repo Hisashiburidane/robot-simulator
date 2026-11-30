@@ -10,4 +10,6 @@ ros2 launch examples/puppypi_sim.launch.py namespace:=puppypi url:=ws://127.0.0.
 
 Regular robot topics and TF frames receive the selected namespace. `/clock` stays global so ROS nodes can use `use_sim_time:=true`. The simulator protocol remains un-namespaced at its WebSocket boundary.
 
+Set `PUPPYPI_LEARNING_REMAPS` in learning mode to change the adapter and browser command names together. A standalone adapter can accept the same JSON mapping with `--remaps`. [Learning remap examples](../docs/learning-workbench.md#重映射原生-ros-2-接口)
+
 For a robot-free native ROS 2 check, run the Compose profile documented in the repository README. It starts the adapter, a real SLAM Toolbox node and the smoke test inside one ROS container, while the Python simulator remains a separate service.

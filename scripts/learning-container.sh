@@ -11,12 +11,15 @@ terminal=$!
 
 supervise_adapter() {
     local adapter=
+    local status
     trap 'if [[ -n "$adapter" ]]; then kill "$adapter" 2>/dev/null || true; wait "$adapter" || true; fi; exit 0' TERM INT
     while true; do
         python -m examples.ros2_adapter --url "$simulator" --namespace "$namespace" --camera --learning &
         adapter=$!
-        wait "$adapter" || true
+        wait "$adapter" && status=0 || status=$?
         adapter=
+        # argparse reports invalid startup settings with exit status 2.
+        if [[ $status == 2 ]]; then return "$status"; fi
         sleep 1
     done
 }

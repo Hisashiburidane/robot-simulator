@@ -136,6 +136,20 @@ ros2 topic echo --once /puppypi/sim/led/color
 
 采集新消息时按条件等待下一次采样，例如 humidity 达到 0.65 或 LED 全白。已有的 ROS 2 验收在独立模拟器上运行，新增学习验收还需验证浏览器使用的那一实例。容器测试不依赖真机或场地，UI 交互由用户在本机浏览器打开检查。继续使用 pnpm、Python/uv 和 Git；Rust 后端和固件校准留在原路线图。
 
+## 重映射原生 ROS 2 接口
+
+用 `PUPPYPI_LEARNING_REMAPS` 给工作台指定一份 JSON 映射。适配器和网页的 ROS 命令目录共同读取它。源名称使用模拟器定义的完整路径，例如 `/scan`、`/cmd_vel` 和 `/sim/patrol/enable`。目标名称以 `/` 开头时按绝对 ROS 名称使用，否则在所选机器人命名空间下解析。
+
+```sh
+PUPPYPI_LEARNING_NAMESPACE=lab/demo \
+PUPPYPI_LEARNING_REMAPS='{"/scan":"sensors/lidar","/cmd_vel":"/operator/drive","/sim/patrol/enable":"courses/patrol"}' \
+docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build --pull never learning-web
+```
+
+此时雷达按钮会生成 `ros2 topic echo --once /lab/demo/sensors/lidar`，速度订阅位于 `/operator/drive`，巡线服务位于 `/lab/demo/courses/patrol`。浏览器仍从虚拟 `/scan` 读回。同一份雷达消息的 `frame_id` 仍由机器人命名空间决定，此处为 `lab/demo/laser`。`/clock` 保持全局。
+
+配置随容器环境加载，调整后重新执行 `up -d`。源名指向未启用接口、两个接口使用同一目标，或规则试图改动 `/clock` 时，启动会报告原因。重映射保留消息类型，类型不同的接口需要另行转换。 [接口清单与对比方法](../README.md#真机与模拟器接口核对)
+
 ## 验证入口
 
 `docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证温湿度、灯光、巡线启停、雷达、相机、颜色识别和长命令中断。报告见 `runs/learning-validation/report.json`。浏览器交互可在首页用按钮和手写命令各完成一次温湿度或灯光练习，再对照命令记录和设备实际读数。

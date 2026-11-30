@@ -28,15 +28,17 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 from sim.perception import fixtures
+from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 from sim.world import WORLD
 
 
 class SimulatorAdapter(Node):
-    def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False, *, learning=False):
+    def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False, *, learning=False, remaps=None):
         super().__init__("puppypi_sim_adapter", namespace=namespace)
         self.socket = socket
         self.cmd_topic = cmd_topic
         self.namespace = self.get_namespace().strip("/")
+        self.names = RosNames(self.namespace, remaps)
         self.map_frame = None
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         outputs = {
@@ -74,6 +76,29 @@ class SimulatorAdapter(Node):
                 "/sim/gesture/recognized": (String, 10),
                 "/sim/actions/state": (String, 10),
             })
+        controls = {
+            "/sim/torch": Bool,
+            "/sim/environment/set_temperature": Float64,
+            "/sim/environment/set_humidity": Float64,
+        }
+        services = {}
+        if learning:
+            controls.update({
+                "/sim/led/set_color": ColorRGBA, "/sim/matrix/set_columns": UInt8MultiArray,
+                "/sim/buzzer/beep": UInt16, "/sim/speech/say": String, "/sim/voice": String,
+                "/sim/speech/asr_result": String, "/sim/vision/model_result": String,
+                "/sim/gesture": String, "/sim/actions/run": String,
+            })
+            services = {
+                "/vocal_detect/enable_wakeup": (SetBool, self.set_wakeup),
+                "/sim/actions/list": (Trigger, self.list_actions),
+                "/sim/actions/cancel": (Trigger, self.cancel_action),
+                "/sim/training/load": (Trigger, self.load_training),
+                "/sim/patrol/enable": (SetBool, self.skill_service("line_follow", "需要先加载训练场")),
+                "/sim/vision/enable_color_detection": (SetBool, self.skill_service("color_detect")),
+                "/sim/vision/enable_gesture": (SetBool, self.skill_service("gesture")),
+            }
+        self.names.validate_endpoints(outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"})
         self.outputs = {}
         self.camera_topics = camera_outputs if learning else {}
         self.active_camera = set()
@@ -81,36 +106,11 @@ class SimulatorAdapter(Node):
             self.outputs[topic] = (kind, self.create_publisher(kind, self.topic_name(topic), qos))
             if topic not in self.camera_topics:
                 socket.send(json.dumps({"op": "subscribe", "topic": topic}))
-
-        for topic, kind in (
-            ("/sim/torch", Bool),
-            ("/sim/environment/set_temperature", Float64),
-            ("/sim/environment/set_humidity", Float64),
-        ):
+        for topic, kind in controls.items():
             self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
+        for service, (kind, callback) in services.items():
+            self.create_service(kind, self.topic_name(service), callback)
         if learning:
-            for topic, kind in (
-                ("/sim/led/set_color", ColorRGBA),
-                ("/sim/matrix/set_columns", UInt8MultiArray),
-                ("/sim/buzzer/beep", UInt16),
-                ("/sim/speech/say", String),
-                ("/sim/voice", String),
-                ("/sim/speech/asr_result", String),
-                ("/sim/vision/model_result", String),
-                ("/sim/gesture", String),
-                ("/sim/actions/run", String),
-            ):
-                self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
-            self.create_service(SetBool, self.topic_name("/vocal_detect/enable_wakeup"), self.set_wakeup)
-            self.create_service(Trigger, self.topic_name("/sim/actions/list"), self.list_actions)
-            self.create_service(Trigger, self.topic_name("/sim/actions/cancel"), self.cancel_action)
-            self.create_service(Trigger, self.topic_name("/sim/training/load"), self.load_training)
-            self.create_service(SetBool, self.topic_name("/sim/patrol/enable"),
-                                self.skill_service("line_follow", "需要先加载训练场"))
-            self.create_service(SetBool, self.topic_name("/sim/vision/enable_color_detection"),
-                                self.skill_service("color_detect"))
-            self.create_service(SetBool, self.topic_name("/sim/vision/enable_gesture"),
-                                self.skill_service("gesture"))
             self.create_timer(0.2, self.update_camera_subscriptions)
         self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
         self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
@@ -135,9 +135,7 @@ class SimulatorAdapter(Node):
         self.socket.send(json.dumps({"op": "publish", "topic": topic, "msg": data}))
 
     def topic_name(self, topic):
-        if self.namespace and topic != "/clock":
-            return f"/{self.namespace}/{topic.lstrip('/')}"
-        return topic
+        return self.names.resolve(topic)
 
     def frame_name(self, frame):
         return f"{self.namespace}/{frame}" if self.namespace else frame
@@ -315,17 +313,29 @@ def main():
                         help="Relay image and camera calibration topics")
     parser.add_argument("--ground-truth", action="store_true", help="Relay simulator truth on /sim/ground_truth")
     parser.add_argument("--learning", action="store_true", help="Enable learning services and on-demand camera")
+    parser.add_argument("--remaps", help="JSON map from simulator interface names to native ROS names")
     args, ros_args = parser.parse_known_args()
+    config = args.remaps
+    if config is None:
+        config = os.getenv(REMAPS_ENV, "") if args.learning else ""
+    try:
+        remaps = parse_remaps(config)
+        RosNames(args.namespace, remaps)
+    except ValueError as error:
+        parser.error(str(error))
     rclpy.init(args=ros_args)
     try:
         with connect(args.url, open_timeout=3, max_size=4 * 1024 * 1024) as socket:
-            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace, args.ground_truth, learning=args.learning)
+            adapter = SimulatorAdapter(socket, args.cmd_topic, args.camera, args.namespace, args.ground_truth,
+                                       learning=args.learning, remaps=remaps)
             try:
                 rclpy.spin(adapter)
             finally:
                 adapter.destroy_node()
     except (ConnectionClosed, OSError) as error:
         raise SystemExit(f"Simulator connection closed: {error}") from error
+    except ValueError as error:
+        parser.error(str(error))
     finally:
         rclpy.try_shutdown()
 
