@@ -3,7 +3,8 @@ import Button from 'antd/es/button'
 import Input from 'antd/es/input'
 import Segmented from 'antd/es/segmented'
 import { commandText, type FeedbackBinding, type LearningCatalog, type TerminalEvent, type TerminalRequest } from './learning'
-import { bridgeUrl, learningSocket, type Scan } from './protocol'
+import { bridgeUrl, learningSocket, type MechEffects, type Scan } from './protocol'
+import { SpeakerMonitor } from './SpeakerMonitor'
 
 type Entry = { id: string; command: string; stdout: string; stderr: string; status: string }
 type Point = { x: number; y: number }
@@ -158,7 +159,7 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
       }
     }
   }
-  return <section className="learning-feedback"><div>{binding.label} <code>{binding.topic}</code></div>{value}
+  return <section className="learning-feedback" data-view={binding.view}><div>{binding.label} <code>{binding.topic}</code></div>{value}
     {binding.view === 'objects' && binding.source === 'virtual' && <small>虚拟接口 · 合成场景</small>}
     {stamp && <small>仿真时间 {stamp.sec}.{String(stamp.nanosec).padStart(9, '0').slice(0, 3)} s</small>}
   </section>
@@ -295,8 +296,12 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
           {actionPending && <Button size="small" onClick={interrupt}>取消目标</Button>}
         </div>}
         {activeSection?.id === 'tornado' && <p className="learning-hint">
-          先分别设置左右角度，再切到同步模式观察两侧是否到位。拆下前让两侧回到 0 rad。若 Super Pack 已装，先拆下它。
+          先分别设置左右角度，再切到同步模式观察两侧是否到位。拆下前让两侧回到 0 rad。换装前先拆下占用主挂架的配件。
         </p>}
+        {activeSection?.id === 'armored' && <p className="learning-hint">左舱盖卡住时试着关闭，读诊断确认故障，再解除卡滞并重新发送关闭命令。</p>}
+        {visible && activeSection?.id === 'speakers' &&
+          <SpeakerMonitor speakers={(samples['/sim/mech/state'] as MechEffects | undefined)?.speakers} paused={paused} />}
+        {activeSection?.id === 'rvf' && <p className="learning-hint">等雷达罩展开后启动扫描。在 1× 速度下，200 ms 周期应读到约 5 Hz。</p>}
         {operations.map(({ label, argv }) => {
           const text = commandText(argv)
           return <section className="learning-operation" key={label}>

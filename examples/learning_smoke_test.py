@@ -162,6 +162,59 @@ def check_tornado(terminal, browser, mech):
     assert "success=True" in run("tornado-remove", "拆下 Tornado Pack")
 
 
+# TODO(L6-10): Run the panel, audio, and RVF tests against the Humble learning stack.
+def check_maintenance_and_recon(terminal, browser, mech):
+    commands = {operation["label"]: operation["argv"]
+                for section in mech["sections"] for operation in section["operations"]}
+
+    def run(identifier, label):
+        return run_command(terminal, identifier, shlex.join(commands[label]))
+
+    def state(check):
+        return observed(browser, "/sim/mech/state", check)
+
+    assert "success=True" in run("armored-mount", "装上 Armored Pack")
+    assert "success=True" in run("armored-open", "打开左舱盖")
+    state(lambda msg: msg["armored"]["left"]["opening"] == 1)
+    assert "success=True" in run("armored-jam", "注入左舱盖卡滞")
+    assert "success=False" in run("armored-blocked", "关闭左舱盖")
+    status = run("armored-diagnostics", "读取舱盖诊断")
+    assert "armored/left_panel" in status and "jammed" in status, status
+    assert "success=True" in run("armored-release", "解除左舱盖卡滞")
+    assert "success=True" in run("armored-close", "关闭左舱盖")
+    state(lambda msg: msg["armored"]["left"]["state"] == "closed")
+    assert "success=True" in run("armored-remove", "拆下 Armored Pack")
+
+    assert "success=True" in run("speakers-mount", "装上左右扬声器")
+    assert "success=True" in run("speakers-config", "左声道增益设为 25%")
+    assert "success=True" in run("speakers-left", "测试左声道")
+    state(lambda msg: msg["speakers"]["left"]["level"] == 0.25 and msg["speakers"]["right"]["level"] == 0)
+    assert "success=True" in run("speakers-mute", "静音左声道")
+    assert "success=True" in run("speakers-right", "测试右声道")
+    state(lambda msg: msg["speakers"]["left"]["muted"] and msg["speakers"]["right"]["level"] == 0.6)
+    level = run("speakers-level", "读取左声道电平")
+    assert "data: 0.0" in level, level
+    assert "success=True" in run("speakers-remove", "拆下左右扬声器")
+
+    assert "success=True" in run("rvf-mount", "装上 RVF‑25 侦察套件")
+    assert "success=False" in run("rvf-not-deployed", "开始环境扫描")
+    assert "success=True" in run("rvf-deploy", "展开雷达罩")
+    state(lambda msg: msg["rvf"]["state"] == "deployed")
+    assert "success=True" in run("rvf-period", "扫描周期设为 200 ms")
+    assert "success=True" in run("rvf-start", "开始环境扫描")
+    scan = run("rvf-scan", "读取一次扫描")
+    frame_prefix = f"{NAMESPACE}/" if NAMESPACE else ""
+    assert f"{frame_prefix}rvf_radar" in scan and "ranges:" in scan, scan
+    period = float(scan.split("scan_time: ", 1)[1].splitlines()[0])
+    assert abs(period - 0.2) < 1e-5, scan
+    frames = run("rvf-tf", "读取雷达 TF")
+    assert f"{frame_prefix}rvf_mast" in frames and f"{frame_prefix}rvf_radar" in frames, frames
+    assert "success=True" in run("rvf-stop", "停止扫描")
+    assert "success=True" in run("rvf-stow", "收起雷达罩")
+    state(lambda msg: msg["rvf"]["state"] == "stowed")
+    assert "success=True" in run("rvf-remove", "拆下 RVF‑25 侦察套件")
+
+
 def main():
     with connect_web("/learn") as terminal, connect_web("/rosbridge") as browser:
         with urlopen(f"http://{WEB}/", timeout=5) as page:
@@ -233,6 +286,7 @@ def main():
         observed(browser, "/sim/mech/light/active", lambda msg: not msg["data"])
         check_packs(terminal, browser, mech)
         check_tornado(terminal, browser, mech)
+        check_maintenance_and_recon(terminal, browser, mech)
         wakeup = f"ros2 service call {native('/vocal_detect/enable_wakeup')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
         run_command(terminal, "voice", f"ros2 topic pub --once {native('/sim/voice')} std_msgs/msg/String '{{data: temperature}}'")
@@ -329,7 +383,7 @@ def main():
         else:
             raise AssertionError(info)
         print("Passed catalog, Vite, native ROS 2 discovery, environment, accessories, Super thermal recovery, "
-              "Fold cancellation and retry, Tornado joint control and TF, voice, actions, patrol, sensors, "
+              "Fold cancellation and retry, Tornado joint control and TF, Armored recovery, stereo and RVF, voice, actions, patrol, sensors, "
               "and terminal lifecycle.")
 
 

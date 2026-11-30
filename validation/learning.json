@@ -5,7 +5,7 @@
       "name": "learning-workbench-humble",
       "backend": "ros2-humble",
       "command": ["python", "-m", "examples.learning_smoke_test"],
-      "timeout": 180
+      "timeout": 240
     }
   ]
 }

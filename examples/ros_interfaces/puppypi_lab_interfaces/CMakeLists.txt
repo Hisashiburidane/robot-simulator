@@ -7,7 +7,10 @@ find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/Fold.action"
+  "srv/ConfigureSpeaker.srv"
+  "srv/SetChannel.srv"
   "srv/SetNacelleAngles.srv"
+  "srv/SetScanPeriod.srv"
 )
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()

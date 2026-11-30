@@ -12,6 +12,10 @@ from sim.mech import (
     RESET_SUPER, SET_SUPER, START_FOLD, TORNADO_ANGLES, TORNADO_SYNC, MechAccessories,
     telemetry_samples, tornado_transforms,
 )
+from sim.mech_devices import (
+    ARMOR_JAM, ARMOR_OPEN, RVF_DEPLOY, RVF_ENABLE, RVF_PERIOD, RVF_SCAN, SPEAKER_CONFIG,
+    SPEAKER_MOUNT, SPEAKER_TESTS, radar_transforms,
+)
 from sim.model_io import parse_detection_report
 from sim.navigation import Navigator, goal_pose
 from sim.perception import COLORS, Camera, Fixture, fixtures, line_bearing, ultrasonic
@@ -595,6 +599,22 @@ class PuppyPi:
         elif name == TORNADO_ANGLES:
             self.mech.set_tornado_angles(args.get("left"), args.get("right"))
             return {"success": True, "message": "nacelle targets accepted; observe joint_states for arrival"}
+        elif name == ARMOR_OPEN:
+            self.mech.armor_panel(args.get("channel")).set_open(flag(args, "enabled"))
+        elif name == ARMOR_JAM:
+            self.mech.armor_panel(args.get("channel")).set_jammed(flag(args, "enabled"))
+        elif name == SPEAKER_MOUNT:
+            self.mech.mount_speaker(args.get("channel"), flag(args, "enabled"))
+        elif name == SPEAKER_CONFIG:
+            self.mech.speaker(args.get("channel")).configure(args.get("gain"), flag(args, "mute"))
+        elif name in SPEAKER_TESTS:
+            self.mech.speaker(SPEAKER_TESTS[name]).test()
+        elif name == RVF_DEPLOY:
+            self.mech.recon_radar().deploy(flag(args))
+        elif name == RVF_ENABLE:
+            self.mech.recon_radar().start(flag(args))
+        elif name == RVF_PERIOD:
+            self.mech.recon_radar().set_period(args.get("period_ms"))
         elif name == "/sim/arm":
             return {"success": True, "joints": self.arm_set(args)}
         elif name == "/sim/actions":
@@ -843,6 +863,9 @@ class PuppyPi:
         truth["position"]["z"] = self.base_z
         mech = self.mech.snapshot(self.sim.ticks, stamp)
         messages["/tf"]["transforms"].extend(tornado_transforms(stamp, mech["tornado"]))
+        messages["/tf"]["transforms"].extend(radar_transforms(stamp, mech["rvf"]))
+        if RVF_SCAN in wanted and (scan := self.mech.radar.scan(self.sim.ticks, stamp)) is not None:
+            messages[RVF_SCAN] = scan
         messages.update({
             MECH_STATE: mech,
             **dict(telemetry_samples(mech)),

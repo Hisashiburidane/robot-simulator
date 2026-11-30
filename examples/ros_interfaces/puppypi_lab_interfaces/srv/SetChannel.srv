@@ -1,0 +1,6 @@
+# Channel name is left or right.
+string channel
+bool enabled
+---
+bool success
+string message

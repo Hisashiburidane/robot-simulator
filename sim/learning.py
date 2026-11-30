@@ -10,6 +10,10 @@ from sim.mech import (
     ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, MECH, MECH_STATE, MECH_TELEMETRY,
     NACELLE_SERVICE_TYPE, RESET_SUPER, SUPER_POWER, TORNADO_ANGLES, TORNADO_SYNC,
 )
+from sim.mech_devices import (
+    ARMOR_DIAGNOSTICS, ARMOR_JAM, ARMOR_OPEN, CHANNEL_SWITCH_TYPE, RVF_DEPLOY, RVF_ENABLE,
+    RVF_PERIOD, RVF_PERIOD_TYPE, RVF_SCAN, SPEAKER_CONFIG, SPEAKER_CONFIG_TYPE, SPEAKER_MOUNT,
+)
 from sim.ros_names import RosNames
 
 
@@ -199,6 +203,27 @@ class DeviceCatalog:
                            joints=telemetry("tornado/joint_states", "rad"),
                            mode=telemetry("tornado/mode"), state=telemetry("tornado/state"),
                            frames=endpoint("/tf", "tf2_msgs/msg/TFMessage"))
+        armored = register("mech_armored", "Armored Pack",
+                           mount=endpoint(f"{MECH}/armored/set_mounted", "std_srvs/srv/SetBool", "call"),
+                           panels=endpoint(ARMOR_OPEN, CHANNEL_SWITCH_TYPE, "call"),
+                           jam=endpoint(ARMOR_JAM, CHANNEL_SWITCH_TYPE, "call"),
+                           status=telemetry("armored/diagnostics"))
+        speakers = register("mech_speakers", "Fold Speakers",
+                            mount=endpoint(f"{MECH}/speakers/set_mounted", "std_srvs/srv/SetBool", "call"),
+                            channel=endpoint(SPEAKER_MOUNT, CHANNEL_SWITCH_TYPE, "call"),
+                            config=endpoint(SPEAKER_CONFIG, SPEAKER_CONFIG_TYPE, "call"),
+                            left=endpoint(f"{MECH}/speakers/test_left", "std_srvs/srv/Trigger", "call"),
+                            right=endpoint(f"{MECH}/speakers/test_right", "std_srvs/srv/Trigger", "call"),
+                            left_level=telemetry("speakers/left/level", "0–1"),
+                            right_level=telemetry("speakers/right/level", "0–1"))
+        rvf = register("mech_rvf", "RVF‑25 侦察套件",
+                       mount=endpoint(f"{MECH}/rvf/set_mounted", "std_srvs/srv/SetBool", "call"),
+                       deploy=endpoint(RVF_DEPLOY, "std_srvs/srv/SetBool", "call"),
+                       scan=endpoint(RVF_ENABLE, "std_srvs/srv/SetBool", "call"),
+                       period=endpoint(RVF_PERIOD, RVF_PERIOD_TYPE, "call", "ms"),
+                       sample=endpoint(RVF_SCAN, "sensor_msgs/msg/LaserScan", unit="m"),
+                       status=telemetry("rvf/state"), interval=telemetry("rvf/period", "ms"),
+                       frames=endpoint("/tf", "tf2_msgs/msg/TFMessage"))
         voice = register("voice", "模拟语音",
                          input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
                          asr=endpoint("/sim/speech/asr_result", "std_msgs/msg/String", "publish"),
@@ -288,6 +313,47 @@ class DeviceCatalog:
                    feedback(MECH_STATE, "右侧目标", "number", "tornado", "target", "1", unit="rad"),
                    feedback(f"{MECH}/tornado/joint_states", "左侧实测", "number", "position", "0", unit="rad"),
                    feedback(f"{MECH}/tornado/joint_states", "右侧实测", "number", "position", "1", unit="rad")),
+                scene("armored", "Armored Pack", ["mech_armored"], [
+                    write("装上 Armored Pack", armored["mount"], "{data: true}"),
+                    write("打开左舱盖", armored["panels"], "{channel: left, enabled: true}"),
+                    write("打开右舱盖", armored["panels"], "{channel: right, enabled: true}"),
+                    write("注入左舱盖卡滞", armored["jam"], "{channel: left, enabled: true}"),
+                    write("关闭左舱盖", armored["panels"], "{channel: left, enabled: false}"),
+                    read("读取舱盖诊断", armored["status"]),
+                    write("解除左舱盖卡滞", armored["jam"], "{channel: left, enabled: false}"),
+                    write("关闭右舱盖", armored["panels"], "{channel: right, enabled: false}"),
+                    write("拆下 Armored Pack", armored["mount"], "{data: false}"),
+                ], feedback(ARMOR_DIAGNOSTICS, "左舱盖诊断", "text", "status", "0", "message"),
+                   feedback(ARMOR_DIAGNOSTICS, "右舱盖诊断", "text", "status", "1", "message"),
+                   feedback(MECH_STATE, "左舱盖开度", "number", "armored", "left", "opening", unit="%", scale=100),
+                   feedback(MECH_STATE, "右舱盖开度", "number", "armored", "right", "opening", unit="%", scale=100)),
+                scene("speakers", "Fold Speakers", ["mech_speakers"], [
+                    write("装上左右扬声器", speakers["mount"], "{data: true}"),
+                    write("测试左声道", speakers["left"], "{}"),
+                    write("测试右声道", speakers["right"], "{}"),
+                    write("左声道增益设为 25%", speakers["config"], "{channel: left, gain: 0.25, mute: false}"),
+                    write("静音左声道", speakers["config"], "{channel: left, gain: 0.25, mute: true}"),
+                    read("读取左声道电平", speakers["left_level"]),
+                    write("拆下左扬声器", speakers["channel"], "{channel: left, enabled: false}"),
+                    write("拆下左右扬声器", speakers["mount"], "{data: false}"),
+                ], feedback(f"{MECH}/speakers/left/level", "左声道输出电平", "number", "data", unit="%", scale=100),
+                   feedback(f"{MECH}/speakers/right/level", "右声道输出电平", "number", "data", unit="%", scale=100),
+                   feedback(MECH_STATE, "左声道增益", "number", "speakers", "left", "gain", unit="%", scale=100),
+                   feedback(MECH_STATE, "右声道增益", "number", "speakers", "right", "gain", unit="%", scale=100)),
+                scene("rvf", "RVF‑25 侦察", ["mech_rvf"], [
+                    write("装上 RVF‑25 侦察套件", rvf["mount"], "{data: true}"),
+                    write("展开雷达罩", rvf["deploy"], "{data: true}"),
+                    write("开始环境扫描", rvf["scan"], "{data: true}"),
+                    write("扫描周期设为 200 ms", rvf["period"], "{period_ms: 200}"),
+                    read("读取一次扫描", rvf["sample"]),
+                    {"label": "测量扫描频率", "argv": ["ros2", "topic", "hz", rvf["sample"]["name"]]},
+                    read("读取雷达 TF", rvf["frames"]),
+                    write("停止扫描", rvf["scan"], "{data: false}"),
+                    write("收起雷达罩", rvf["deploy"], "{data: false}"),
+                    write("拆下 RVF‑25 侦察套件", rvf["mount"], "{data: false}"),
+                ], feedback(f"{MECH}/rvf/state", "雷达状态", "text", "data"),
+                   feedback(f"{MECH}/rvf/period", "扫描周期", "number", "data", unit="ms"),
+                   feedback(RVF_SCAN, "校准室扫描（最后一帧）", "scan")),
                 scene("effects", "舱门与灯效", ["mech_bay", "mech_light"], [
                     write("打开舱门", bay["command"], "{data: true}"),
                     write("关闭舱门", bay["command"], "{data: false}"),

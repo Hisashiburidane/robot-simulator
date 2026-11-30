@@ -39,12 +39,16 @@ export type Pose = {
 export type NavPath = { header: { frame_id: string }; poses: Pose[] }
 export type Controls = Partial<Settings> & { layout?: SimState['layout']; preset?: 'ideal' | 'noisy' }
 export type ReplayFrame = { state: SimState; scan: Scan; grid?: Grid }
+export type SpeakerReading = { mounted: boolean; level: number; frequency: number }
 export type MechEffects = {
   bay_opening: number
   light_active: boolean
   super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; rpm: number }
   fold?: { mounted: boolean; phase: 'unmounted' | 'standby' | 'checking' | 'charging' | 'complete'; progress: number }
   tornado?: { mounted: boolean; position: [number, number] }
+  armored?: { mounted: boolean; left: { opening: number; state: string }; right: { opening: number; state: string } }
+  speakers?: Record<'left' | 'right', SpeakerReading>
+  rvf?: { mounted: boolean; extension: number; yaw: number; state: string }
 }
 export type PuppyState = {
   pose: { stance_x: number; stance_y: number; x_shift: number; height: number; roll: number; pitch: number; yaw: number }

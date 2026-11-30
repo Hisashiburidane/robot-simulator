@@ -45,7 +45,7 @@
 | 温湿度 | sim/environment/set_temperature 和 sim/environment/set_humidity 接收 std_msgs/msg/Float64。sim/temperature 发布 sensor_msgs/msg/Temperature，sim/humidity 发布 sensor_msgs/msg/RelativeHumidity | 温度默认 23.5 °C，允许 −60 至 120 °C。湿度默认 0.50，ROS 值 0–1，对应界面 0–100%。越界及非有限输入保留上次有效值。在原生 ROS 图可从读回值确认设备未改变，适配器日志记录虚拟图返回的校验错误。发布的传感器值带仿真时间戳。 |
 | 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/set_color 和 sim/led/color 使用 std_msgs/msg/ColorRGBA | 打开、关闭或设为指定颜色，再从设备读回。RGB 输入是 0–1，设备将其量化为 8 位。灯光不使用透明度，读回 a 固定为 1。 |
 | 点阵与蜂鸣 | sim/matrix/set_columns 和 sim/matrix/columns 使用 std_msgs/msg/UInt8MultiArray。sim/buzzer/beep 和 sim/buzzer/frequency 使用 std_msgs/msg/UInt16 | 点阵接收 16 个列字节，按从左到右排列，最低位点亮顶行。蜂鸣接收 100–4000 Hz，保持 1 秒仿真时间后归零。也可发送 0 立即静音。页面显示点阵和当前频率。 |
-| 机甲附件 | 装卸服务、推进器功率参数和遥测、折跃 Action、吊舱关节反馈和 TF，以及舱门和装饰灯效。 | 触发推进器过热并恢复，在充能中取消目标后重试，独立或同步调整两个吊舱并检查是否到位。见[机甲附件实验](#机甲附件实验)。 |
+| 机甲附件 | 装卸服务、参数和遥测、可取消 Action、关节反馈、诊断消息、声道电平、模拟测距和 TF。 | 练习过热恢复、取消折跃、吊舱联动、舱盖排障、扬声器增益和扫描频率。见[机甲附件实验](#机甲附件实验)。 |
 | 语音文字模拟 | vocal_detect/enable_wakeup 使用 std_srvs/srv/SetBool。sim/voice、sim/speech/say 和 sim/speech 使用 std_msgs/msg/String | 启用语音命令后向 sim/voice 注入识别文本，例如 `温度`，读回当前温度的播报文本。也可直接提交播报文本。此课程使用文本输入输出。 |
 | 动作组 | sim/actions/run 和 sim/actions/state 使用 std_msgs/msg/String。sim/actions/list 和 sim/actions/cancel 使用 std_srvs/srv/Trigger | 列出动作，播放内建的挥手或加载的动作文件，从状态话题和 joint_states 读回执行情况。播放完成或取消后，关节回到普通步态控制。 |
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
@@ -59,7 +59,7 @@
 
 ## 机甲附件实验
 
-在「机甲附件」选 Super Pack、Fold Booster 或 Tornado Pack。3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。实验台的 Super 和 Tornado 共用一个挂架，Fold 独立装卸。`sim/mech/packs` 发布当前组合。按钮显示完整命令，可编辑功率百分比、充能秒数和吊舱角度。
+在「机甲附件」选择 Super Pack、Fold Booster、Tornado Pack、Armored Pack、Fold Speakers 或 RVF‑25 侦察套件。3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。实验台的 Super、Tornado 和 Armored 共用主挂架。`sim/mech/packs` 发布当前组合。按钮显示完整命令，可以修改参数后重新执行。
 
 ### Super Pack 过热与恢复
 
@@ -100,6 +100,49 @@ ros2 service call /puppypi/sim/mech/tornado/set_angles puppypi_lab_interfaces/sr
 ```
 
 `JointState.position` 依次是左右吊舱的实测角，单位为 rad。挂载后，TF 会发布 `mech_fighter` 到 `tornado_left_nacelle` 和 `tornado_right_nacelle` 的变换。原生适配器会为帧名加命名空间。TF 和关节反馈使用同一仿真时间戳，拆下配件后停止发布吊舱变换。角度、速度和挂架限制是本实验的设定值。 [角度服务定义](../examples/ros_interfaces/puppypi_lab_interfaces/srv/SetNacelleAngles.srv) · [Humble JointState](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/JointState.msg)
+
+### Armored Pack 舱盖排障
+
+左右舱盖可单独控制。各用 0.6 仿真秒完成全行程。打开左舱盖后注入卡滞，再尝试关闭。服务会拒绝命令，`DiagnosticArray` 将左侧标为 `ERROR`，右侧仍可操作。解除卡滞后舱盖保持在当前位置，重新发关闭命令才会回到关位。拆卸前需解除故障并关闭两边。
+
+```sh
+ros2 service call /puppypi/sim/mech/armored/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/armored/set_open puppypi_lab_interfaces/srv/SetChannel '{channel: left, enabled: true}'
+ros2 service call /puppypi/sim/mech/armored/set_jammed puppypi_lab_interfaces/srv/SetChannel '{channel: left, enabled: true}'
+ros2 topic echo --once /puppypi/sim/mech/armored/diagnostics
+ros2 service call /puppypi/sim/mech/armored/set_jammed puppypi_lab_interfaces/srv/SetChannel '{channel: left, enabled: false}'
+ros2 service call /puppypi/sim/mech/armored/set_open puppypi_lab_interfaces/srv/SetChannel '{channel: left, enabled: false}'
+```
+
+状态消息带有两侧的开度和故障等级。Humble 的 `DiagnosticStatus.level` 是字节字段，终端回显时可同时查看人类可读的 `message` 字段。 [Humble DiagnosticStatus](https://github.com/ros2/common_interfaces/blob/humble/diagnostic_msgs/msg/DiagnosticStatus.msg)
+
+### Fold Speakers 声道测试
+
+可装卸一对扬声器，也可通过 `set_channel_mounted` 单独操作左右侧。左右测试音分别是 440 Hz 和 660 Hz，各持续 1.4 仿真秒。用 `configure` 修改一个声道的增益和静音，`left/level` 与 `right/level` 分别发布 0–1 的模拟电平。浏览器点击「启用试听」后，根据同一份设备状态在相应声道合成测试音。暂停仿真或离开该页面会静音浏览器试听。
+
+```sh
+ros2 service call /puppypi/sim/mech/speakers/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/speakers/configure puppypi_lab_interfaces/srv/ConfigureSpeaker '{channel: left, gain: 0.25, mute: false}'
+ros2 service call /puppypi/sim/mech/speakers/test_left std_srvs/srv/Trigger '{}'
+ros2 topic echo /puppypi/sim/mech/speakers/left/level
+```
+
+测试音较短。要用两个终端观测完整变化，可以先在一个终端订阅电平，再执行测试服务。在网页也可以点测试服务后观察实时反馈。
+
+### RVF‑25 环境测距
+
+安装后展开雷达罩，等状态到 `deployed` 再启动扫描。扫描使用一个固定校准室的墙壁和立柱生成 61 条平面测距数据，网页会画出最近一帧。默认周期为 500 ms，可在 200–2000 ms 范围内按 100 ms 调节。在 1× 仿真速度下，500 ms 和 200 ms 分别对应约 2 Hz 和 5 Hz。
+
+```sh
+ros2 service call /puppypi/sim/mech/rvf/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/rvf/set_deployed std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/rvf/set_scanning std_srvs/srv/SetBool '{data: true}'
+ros2 service call /puppypi/sim/mech/rvf/set_period puppypi_lab_interfaces/srv/SetScanPeriod '{period_ms: 200}'
+ros2 topic hz /puppypi/sim/mech/rvf/scan
+ros2 topic echo --once /puppypi/tf
+```
+
+扫描的 `LaserScan` 帧为 `rvf_radar`。TF 链是 `mech_fighter → rvf_mast → rvf_radar`，包含雷达罩升降和旋转，扫描与当次 TF 使用同一仿真时间戳。停止扫描后可收起雷达罩，等状态回到 `stowed` 再拆卸。 [Humble LaserScan](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/LaserScan.msg)
 
 ### 舱门与灯效
 
@@ -207,6 +250,6 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build --pull never
 
 ## 验证入口
 
-`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证课程。机甲用例覆盖过热恢复、暂停中取消折跃及再次完成、吊舱独立与同步控制、关节回读和 TF。报告见 `runs/learning-validation/report.json`。浏览器可以用按钮和手写命令对照终端记录与实际读数。
+`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证课程。机甲用例覆盖过热恢复、暂停中取消折跃及再次完成、吊舱独立与同步控制、舱盖故障诊断、声道电平和 RVF 扫描及 TF。报告见 `runs/learning-validation/report.json`。浏览器可以用按钮和手写命令对照终端记录与实际读数。
 
 现有基线命令为 `docker compose run --build --rm test`，包含前端构建、虚拟 ROS 图、线协议和路线图检查。原生 SLAM 回归入口为 `docker compose run --build --rm ros2-test`。

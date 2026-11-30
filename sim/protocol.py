@@ -9,7 +9,7 @@ from time import monotonic
 
 from sim.engine import TICK, header, transform, vector
 from sim.mapping import MappingSession, ScanMapper, export_grid, import_grid
-from sim.mech import MECH_SERVICES, MECH_STATE, MECH_TOPICS, telemetry_samples
+from sim.mech import MECH_SERVICES, MECH_STATE, MECH_TELEMETRY, telemetry_samples
 from sim.perception import Fixture
 from sim.puppy import COURSE_ACTIONS, COURSE_SERVICES, COURSE_TOPICS, COURSE_WRITES
 from sim.runtime import SAMPLE_TICKS, SimulationRuntime
@@ -33,7 +33,8 @@ SKILL_CONTROLS = {
     "/color_tracking/stop", "/sim/skills",
 }
 LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech",
-           "/sim/actions/state", "/sim/speech/heard", "/sim/vision/external_result", "/sim/gesture/recognized", *MECH_TOPICS}
+           "/sim/actions/state", "/sim/speech/heard", "/sim/vision/external_result", "/sim/gesture/recognized",
+           MECH_STATE, *MECH_TELEMETRY}
 SPEECH_INPUTS = {"/tts_node/tts_text", "/agent_process/result", "/sim/speech/say", "/sim/voice", "/sim/speech/asr_result"}
 DISCOVERY = (
     "topics", "topic_type", "nodes", "services", "service_type", "action_servers", "action_type",

@@ -1,0 +1,5 @@
+# Simulated milliseconds between scans, from 200 to 2000 in multiples of 100.
+uint16 period_ms
+---
+bool success
+string message

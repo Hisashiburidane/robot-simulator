@@ -1,0 +1,7 @@
+# Set the gain (0 to 1) and mute flag for one channel.
+string channel
+float64 gain
+bool mute
+---
+bool success
+string message

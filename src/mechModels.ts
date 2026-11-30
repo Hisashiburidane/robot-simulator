@@ -154,6 +154,34 @@ function buildVariable(model: THREE.Group, color: Skin) {
     return pivot
   })
 
+  const armored = mount(fuselage, 0.04, 0.05)
+  armored.name = 'armored-pack'
+  const panels = [-1, 1].map((side) => {
+    const hinge = mount(armored, 0, 0.069, side * 0.255)
+    hinge.name = side < 0 ? 'armored-left-panel' : 'armored-right-panel'
+    block(armored, color.frame, 0.38, 0.11, 0.15, 0, 0.015, side * 0.18)
+    block(hinge, color.armor, 0.39, 0.041, 0.14, 0, 0.015, -side * 0.066)
+    const light = block(hinge, color.mechanism, 0.063, 0.016, 0.04, 0.12, 0.044, -side * 0.062)
+    return { hinge, light, side, name: side < 0 ? 'left' : 'right' } as const
+  })
+
+  const speakerPods = [-1, 1].map((side) => {
+    const name = side < 0 ? 'left' : 'right'
+    const pod = mount(fuselage, 0.015, 0.085, side * 0.59)
+    pod.name = `fold-speaker-${name}`
+    block(pod, color.frame, 0.20, 0.095, 0.135, 0, 0, 0)
+    const grille = ellipse(pod, color.mechanism, 0.044, 0.011, 0.108, 0, 0)
+    return { pod, grille, name } as const
+  })
+
+  const radar = mount(fuselage, -0.2, 0.15)
+  radar.name = 'rvf-radar'
+  const mast = block(radar, color.mechanism, 0.039, 0.14, 0.045, 0, 0.07, 0)
+  const turntable = mount(radar, 0, 0.04)
+  turntable.name = 'rvf-radar-turntable'
+  surface(turntable, new THREE.CylinderGeometry(0.13, 0.158, 0.043, 12), color.armor, 0, 0, 0)
+  const direction = block(turntable, color.trim, 0.126, 0.014, 0.05, 0.048, 0.029, 0)
+
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
     shell(wing, color.armor, [[0.28, 0], [-0.12, side * 0.45], [-0.27, side * 0.48], [-0.23, side * 0.24], [-0.39, 0]], 0.036, 0, 0, 0)
@@ -199,6 +227,24 @@ function buildVariable(model: THREE.Group, color: Skin) {
       // Three.js local +Z points right, opposite to the ROS pitch axis.
       pivot.rotation.z = -(effects?.tornado?.position[index] ?? 0)
     })
+    armored.visible = effects?.armored?.mounted ?? false
+    for (const { hinge, light, side, name } of panels) {
+      const panel = effects?.armored?.[name]
+      hinge.rotation.x = side * (panel?.opening ?? 0) * 1.45
+      light.material = panel?.state === 'jammed' ? color.trim : color.mechanism
+    }
+    for (const { pod, grille, name } of speakerPods) {
+      const reading = effects?.speakers?.[name]
+      pod.visible = reading?.mounted ?? false
+      grille.material = reading?.level ? color.light : color.mechanism
+    }
+    radar.visible = effects?.rvf?.mounted ?? false
+    const extension = effects?.rvf?.extension ?? 0
+    mast.scale.y = 0.28 + extension * 1.15
+    mast.position.y = (0.04 + extension * 0.16) / 2
+    turntable.position.y = 0.04 + extension * 0.16
+    turntable.rotation.y = effects?.rvf?.yaw ?? 0
+    direction.material = effects?.rvf?.state === 'scanning' ? color.light : color.trim
     deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
     deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
     for (const { side, wing, leg, foot, forearm } of limbs) {

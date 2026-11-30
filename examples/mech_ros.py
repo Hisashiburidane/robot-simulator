@@ -1,21 +1,26 @@
 """Native ROS 2 parameter and Action adapters for simulator-owned devices."""
 
 from action_msgs.msg import GoalStatus
+from diagnostic_msgs.msg import DiagnosticArray
 from puppypi_lab_interfaces.action import Fold
 from rcl_interfaces.msg import IntegerRange, ParameterDescriptor, SetParametersResult
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.parameter import Parameter
 from rclpy.task import Future
+from rosidl_runtime_py.utilities import get_service
 from sensor_msgs.msg import JointState, Temperature
 from std_msgs.msg import Float64, String, UInt8, UInt16
 
-from sim.mech import CANCEL_FOLD, FOLD_ACTION, MECH_TELEMETRY, SET_SUPER, START_FOLD, SUPER_POWER
+from sim.mech import CANCEL_FOLD, FOLD_ACTION, MECH_SERVICES, MECH_TELEMETRY, SET_SUPER, START_FOLD, SUPER_POWER
 
 MESSAGE_TYPES = {
-    "Float64": Float64, "JointState": JointState, "String": String, "Temperature": Temperature,
+    "DiagnosticArray": DiagnosticArray, "Float64": Float64, "JointState": JointState,
+    "String": String, "Temperature": Temperature,
     "UInt8": UInt8, "UInt16": UInt16,
 }
 OUTPUTS = {topic: (MESSAGE_TYPES[kind.rsplit("/", 1)[1]], 10) for topic, (kind, _) in MECH_TELEMETRY.items()}
+SERVICES = {name: get_service(kind) for name, kind in MECH_SERVICES.items()
+            if kind.startswith(("std_srvs/", "puppypi_lab_interfaces/"))}
 
 
 class MechRos:

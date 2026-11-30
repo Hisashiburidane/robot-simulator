@@ -10,6 +10,7 @@ import os
 from time import monotonic, monotonic_ns
 
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.clock import Clock as RosClock, ClockType
@@ -28,10 +29,8 @@ from tf2_ros import Buffer, TransformException
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from sim.mech import (
-    ADAPTER_NODE, FOLD_ACTION, MECH_STATE, MECH_TELEMETRY, MOUNT_SERVICES, RESET_SUPER,
-    TORNADO_ANGLES, TORNADO_SYNC, telemetry_samples,
-)
+from sim.mech import ADAPTER_NODE, FOLD_ACTION, MECH_STATE, MECH_TELEMETRY, telemetry_samples
+from sim.mech_devices import RVF_SCAN
 from sim.perception import fixtures
 from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 from sim.world import WORLD
@@ -91,11 +90,10 @@ class SimulatorAdapter(Node):
         services = {}
         self.mech_ros = None
         if learning:
-            from puppypi_lab_interfaces.srv import SetNacelleAngles
-
-            from examples.mech_ros import OUTPUTS, MechRos
+            from examples.mech_ros import OUTPUTS, SERVICES, MechRos
 
             outputs.update(OUTPUTS)
+            outputs[RVF_SCAN] = (LaserScan, qos_profile_sensor_data)
             controls.update({
                 "/sim/led/set_color": ColorRGBA, "/sim/matrix/set_columns": UInt8MultiArray,
                 "/sim/buzzer/beep": UInt16, "/sim/speech/say": String, "/sim/voice": String,
@@ -111,11 +109,9 @@ class SimulatorAdapter(Node):
                 "/sim/patrol/enable": (SetBool, self.skill_service("line_follow", "需要先加载训练场")),
                 "/sim/vision/enable_color_detection": (SetBool, self.skill_service("color_detect")),
                 "/sim/vision/enable_gesture": (SetBool, self.skill_service("gesture")),
-                TORNADO_ANGLES: (SetNacelleAngles, self.set_nacelle_angles),
+                "/sim/mech/bay/set_open": (SetBool, self.relay_mech_service("/sim/mech/bay/set_open")),
             }
-            for service in (*MOUNT_SERVICES, TORNADO_SYNC, "/sim/mech/bay/set_open"):
-                services[service] = (SetBool, self.relay_bool_service(service))
-            services[RESET_SUPER] = (Trigger, self.reset_super)
+            services.update({name: (kind, self.relay_mech_service(name)) for name, kind in SERVICES.items()})
         graph = outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"}
         self.names.validate_endpoints(graph | ({FOLD_ACTION} if learning else set()))
         self.outputs = {}
@@ -190,16 +186,10 @@ class SimulatorAdapter(Node):
             response.message = "simulator request timed out"
         return response
 
-    def relay_bool_service(self, service):
+    def relay_mech_service(self, service):
         def relay(request, response):
-            return self.complete_service(response, service, {"data": request.data})
+            return self.complete_service(response, service, message_to_ordereddict(request))
         return relay
-
-    def reset_super(self, _request, response):
-        return self.complete_service(response, RESET_SUPER, {})
-
-    def set_nacelle_angles(self, request, response):
-        return self.complete_service(response, TORNADO_ANGLES, {"left": request.left, "right": request.right})
 
     def list_actions(self, _request, response):
         try:
@@ -339,6 +329,13 @@ class SimulatorAdapter(Node):
                 frame = TransformStamped()
                 set_message_fields(frame, entry)
                 msg.transforms.append(frame)
+        elif kind is DiagnosticArray:
+            set_message_fields(msg.header, data["header"])
+            levels = (DiagnosticStatus.OK, DiagnosticStatus.WARN, DiagnosticStatus.ERROR, DiagnosticStatus.STALE)
+            msg.status = [DiagnosticStatus(**{
+                **entry, "level": levels[entry["level"]],
+                "values": [KeyValue(**value) for value in entry["values"]],
+            }) for entry in data["status"]]
         else:
             set_message_fields(msg, data)
         publisher.publish(msg)

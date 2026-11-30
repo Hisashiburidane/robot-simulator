@@ -35,6 +35,8 @@ L0–L5 按原编号跟踪。L6 的产品验收覆盖常驻原生 ROS 2 图、�
   模拟器、ROS 2 接口和页面已实现，待在 Humble 学习容器中运行 `learning-test` 确认原生 CLI 和 Vite 代理结果。 [两项实验](learning-workbench.md#机甲附件实验) · [设备实现](../sim/mech.py)
 - [ ] **L6-09** 验收 Tornado Pack 的吊舱独立控制、同步控制、关节反馈和 TF。 [代码入口](../examples/learning_smoke_test.py)
   已接入装卸、目标角和同步服务，以及 3D、关节反馈和 TF。虚拟 ROS 测试覆盖暂停、越界、同步目标冲突和回中位拆卸，待运行 Humble 容器验收。 [实验与命令](learning-workbench.md#tornado-pack-吊舱控制)
+- [ ] **L6-10** 验收 Armored 舱盖排障、Fold Speakers 声道控制、RVF‑25 扫描周期和 TF。 [代码入口](../examples/learning_smoke_test.py)
+  已接入三个实验的装卸、命令、反馈和 3D，Fold Speakers 提供可选的浏览器试听。虚拟 ROS 回归覆盖舱盖卡滞和重试、独立声道、扫描周期及 TF 时间戳，待运行 Humble 容器验收。 [仿真设备](../sim/mech_devices.py) · [实验与命令](learning-workbench.md#armored-pack-舱盖排障)
 
 ## L0 工程框架
 
