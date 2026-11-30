@@ -47,7 +47,7 @@ def main():
     mode.add_argument("--steps", type=positive_steps, help="run a fixed number of steps and print a JSON report")
     parser.add_argument("--host", default=os.environ.get("PUPPYPI_HOST", "127.0.0.1"), help="WebSocket bind address")
     parser.add_argument("--action-groups", type=Path, default=os.environ.get("PUPPYPI_ACTION_GROUP_DIR"),
-                        help="directory of local PuppyPi SQLite action groups")
+                        help="directory of local PuppyPi PWM databases and .feet.json actions")
     args = parser.parse_args()
     if args.steps is not None:
         print(json.dumps(step_report(args.steps), ensure_ascii=False))

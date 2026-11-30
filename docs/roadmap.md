@@ -92,7 +92,7 @@ uv run python -m sim --steps 100
 
   ARM64 上复用既有物理镜像验证，13 项模型与传感器测试和固定步进指标均通过。默认模型左右转向的最大位移为 0.483 和 0.460 米，低于原有 0.60 米上限。运行 `docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps --pull never physics-test`，报告写入 `runs/physics-validation/`。
 - [ ] **L4-04** 补全真机迁移所需的附件与课程接口。包括动作文件、LED、点阵、蜂鸣器和语音模块，以及可选的视觉模型、手势识别和 ASR/TTS 适配。用支持的硬件和固件版本标注实测兼容性。 [代码入口](../sim/puppy.py)
-  学习工作台已接入 RGB、16×8 点阵、定时蜂鸣、八路 PWM SQLite 动作组及外部视觉、手势和语音接口。相机参考节点从 RGB 帧计算检测框，ASR 识别文本和一次性 TTS 请求可接外部节点，也提供本机 whisper.cpp 与 macOS `say` 入口。动作文件使用生成的样例验证；厂商坐标模式文件、手势模型精度及真机固件兼容性仍待核对。 [学习接口与模型接入](learning-workbench.md#接入外部视觉和语音)
+  学习工作台已接入 RGB、16×8 点阵、定时蜂鸣、八路 PWM SQLite 动作组及外部视觉、手势和语音接口。相机参考节点从 RGB 帧计算检测框，ASR 识别文本和一次性 TTS 请求可接外部节点，也提供本机 whisper.cpp 与 macOS `say` 入口。新增内置足端坐标动作、可编辑的 `.feet.json` 和 SQLite 文件结构检查。动作回归使用生成的样例，厂商坐标模式导出文件、手势模型精度和真机固件兼容性仍待核对。 [足端坐标练习](learning-workbench.md#足端坐标练习) · [模型接入](learning-workbench.md#接入外部视觉和语音)
 
 ## L5 工程验证与交付
 

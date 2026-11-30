@@ -124,7 +124,7 @@ uv run python examples/puppypi_ros.py navigate 2.9 -2.0
 
 组控实验可用 `uv run python -m sim --port 9091` 启动第二个实例，再执行 `uv run python examples/puppypi_ros.py --url ws://127.0.0.1:9090 --url ws://127.0.0.1:9091 group wave`。每个实例拥有自己的机器人和场景。
 
-仿真主要覆盖接口和控制流程。运动是平面模型，台阶、步态和夹爪使用简化运动学；相机为合成图像，人脸与手势可用测试输入。厂商 APP、硬件 SDK、物理舵机与 WonderEcho 固件课程使用真机环境。厂商 `.d6a` 名称映射到虚拟动作；自定义动作使用 JSON 关键帧。真实 SLAM Toolbox、AMCL、Nav2 和云语音可由外部算法或 ROS 2 适配器接入。
+仿真主要覆盖接口和控制流程。运动是平面模型，台阶、步态和夹爪使用简化运动学。相机为合成图像，人脸与手势可用测试输入。厂商 APP、硬件 SDK、物理舵机与 WonderEcho 固件课程使用真机环境。动作组支持内置动作、八路 PWM SQLite 文件、足端坐标 JSON 和姿态关键帧。真实 SLAM Toolbox、AMCL、Nav2 和外部语音模型可由算法节点或 ROS 2 适配器接入。 [动作文件与导入方式](docs/learning-workbench.md#导入本地动作文件)
 
 ## 接入原生 ROS 2
 

@@ -3,8 +3,9 @@
 from dataclasses import asdict
 from math import acos, atan2, ceil, cos, hypot, pi, radians, sin
 
-from sim.action_groups import ServoAction, action_name
+from sim.action_groups import COORDINATE_LESSONS, LEG_ORDER, ServoAction, action_name
 from sim.engine import Planar, TICK, clamp, header, number, vector, velocity_axis
+from sim.kinematics import solve_leg_xz
 from sim.mapping import ScanMapper
 from sim.model_io import parse_detection_report
 from sim.navigation import Navigator, goal_pose
@@ -136,7 +137,7 @@ COURSE_ACTIONS = {
     "/sim/run_action": "puppypi_lab/action/RunAction",
 }
 
-JOINTS = [f"{leg}_{joint}_joint" for leg in ("front_left", "front_right", "rear_left", "rear_right") for joint in ("hip", "knee")]
+JOINTS = [f"{leg}_{joint}_joint" for leg in LEG_ORDER for joint in ("hip", "knee")]
 ARM_JOINTS = ["arm_base_joint", "arm_shoulder_joint", "arm_elbow_joint", "gripper_joint"]
 
 
@@ -268,12 +269,15 @@ class PuppyPi:
 
     def action_definition(self, value):
         # TODO(L4-04): Verify model and action compatibility against PuppyPi hardware and firmware.
-        name = action_name(text(value, "action name", 70))
+        name = action_name(text(value, "action name", 74))
         if name in self.file_actions and (value != name or name not in self.custom_actions):
             action = self.file_actions[name]
             return name, action.duration_seconds(), action
         if name in self.custom_actions:
             duration, frames = self.custom_actions[name]
+        elif name in COORDINATE_LESSONS:
+            action = COORDINATE_LESSONS[name]
+            return name, action.duration_seconds(), action
         elif name in ACTIONS:
             duration, goal = ACTIONS[name]
             frames = [(0.0, goal), *CHOREOGRAPHY.get(name, [])]
@@ -322,17 +326,9 @@ class PuppyPi:
         points = args.get("targets")
         if not isinstance(points, list) or len(points) != 4 or any(not isinstance(p, dict) for p in points):
             raise ValueError("provide four targets with x and z in metres")
-        a, b = 0.11, 0.12
         result = []
         for point in points:
-            x = bounded(point.get("x"), -0.23, 0.23, "leg x")
-            z = bounded(point.get("z"), -0.23, -0.01, "leg z")
-            distance = hypot(x, z)
-            if not abs(a - b) <= distance <= a + b:
-                raise ValueError("foot target is outside its workspace")
-            knee = acos(clamp((x * x + z * z - a * a - b * b) / (2 * a * b), -1, 1))
-            hip = atan2(x, -z) - atan2(b * sin(knee), a + b * cos(knee))
-            result.extend((hip, knee))
+            result.extend(solve_leg_xz(point.get("x"), point.get("z")))
         return result
 
     def arm_set(self, args):
@@ -592,7 +588,8 @@ class PuppyPi:
             return {"success": True, "positions": self.leg_ik(args)}
         elif name == "/sim/capabilities":
             return {"skills": sorted(MODES),
-                    "actions": sorted(ACTIONS.keys() | self.custom_actions.keys() | self.file_actions.keys()),
+                    "actions": sorted(ACTIONS.keys() | COORDINATE_LESSONS.keys()
+                                      | self.custom_actions.keys() | self.file_actions.keys()),
                     "action_files": sorted(self.file_actions),
                     "layouts": ["warehouse", "corridor", "training"],
                     "perception": "synthetic_camera_and_geometric_fixtures", "speech": "text_fixture"}

@@ -210,6 +210,7 @@ class DeviceCatalog:
             scene("actions", "动作组", ["actions"], [
                 write("列出可运行的动作", actions["list"], "{}"),
                 write("播放挥手，可编辑动作名", actions["start"], "{data: wave}"),
+                write("播放足端坐标示例", actions["start"], "{data: foot_reach}"),
                 write("取消当前动作", actions["cancel"], "{}"),
                 read("读回执行状态", actions["status"]),
                 read("读回关节角", actions["joints"]),

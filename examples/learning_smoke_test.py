@@ -140,14 +140,13 @@ def main():
         observed(browser, "/sim/speech/tts_request", lambda msg: msg["data"] == "model-adapter-check")
 
         file_action = os.environ.get("PUPPYPI_LEARNING_TEST_ACTION")
-        expected_action = file_action or "dance"
+        expected_action = file_action or "foot_reach"
         list_actions = f"ros2 service call {prefix}/sim/actions/list std_srvs/srv/Trigger '{{}}'"
         assert expected_action in run_command(terminal, "list-actions", list_actions)
         start_action = f"ros2 topic pub --once {prefix}/sim/actions/run std_msgs/msg/String"
         run_command(terminal, "run-action", f"{start_action} '{{data: {expected_action}}}'")
         observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"running: {expected_action}")
-        if file_action:
-            observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) > 0.1)
+        observed(browser, "/joint_states", lambda msg: abs(msg["position"][0]) > 0.1)
         observed(browser, "/sim/actions/state", lambda msg: msg["data"] == f"completed: {expected_action}")
         cancel_action = f"ros2 service call {prefix}/sim/actions/cancel std_srvs/srv/Trigger '{{}}'"
         if file_action:

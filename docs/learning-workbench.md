@@ -60,7 +60,32 @@
 
 把文件放入仓库的 `action-groups/` 目录。首次运行 `docker compose -f compose.yaml -f compose.dev.yaml up -d learning-web` 会挂载目录，之后重启 `simulator` 服务即可重新读取文件。直接运行 Python 时可用 `uv run python -m sim --action-groups ./action-groups`。文件从本地目录只读加载，场景重置后仍可调用。当前支持扩展名为 `.d6a` 或 `.d6ac` 的八路 PWM SQLite 数据库。读取 `ActionGroup` 表的 `Index`、`Time`（毫秒）和 `Servo1` 至 `Servo8`（500–2500），按帧序号排序并在仿真时间上插值。目录里有不符合此布局的文件时，启动会报告文件名和原因。
 
-在“动作组”点击“列出可运行的动作”，把“播放挥手”的命令中的 `wave` 改为文件名去掉扩展名后的部分。例如 `{data: lesson}` 对应 `lesson.d6ac`。可在 ROS 命令行读取 `joint_states`，也可从 3D 视图观察关节变化。关节方向和角度采用仿真映射，真实舵机零点、坐标模式文件及其他厂商数据库布局仍需独立验证。 [PuppyPi ROS 2 动作编辑课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/21.ROS2_PC_Software_Action_Editing_Course.html)
+在“动作组”点击“列出可运行的动作”，把“播放挥手”的命令中的 `wave` 改为文件名去掉扩展名后的部分。例如 `{data: lesson}` 对应 `lesson.d6ac`。可在 ROS 命令行读取 `joint_states`，也可从 3D 视图观察关节变化。关节方向和角度采用仿真映射，真实舵机零点及其他厂商数据库布局仍需独立验证。
+
+### 足端坐标练习
+
+点击“播放足端坐标示例”可执行内置的 `foot_reach`，观察左前腿伸出、保持并收回。也可在 `action-groups/` 保存自己的 `reach.feet.json`。每帧以髋关节为原点，指定四只脚的 `[x, z]`（厘米），x 向前，范围为 −15 至 15，z 向上，范围为 −15 至 −1。`[0, -10]` 对应示例的中立姿态。模拟器用与 `/sim/kinematics` 相同的逆运动学求解每帧目标，再按帧时长插值关节角。
+
+```json
+{
+  "format": "puppypi-lab-feet-v1",
+  "frames": [
+    {
+      "duration_ms": 700,
+      "feet_cm": {
+        "front_left": [4, -8], "front_right": [0, -10],
+        "rear_left": [0, -10], "rear_right": [0, -10]
+      }
+    }
+  ]
+}
+```
+
+厘米单位、坐标范围和每帧时长参考厂商坐标模式课程。`.feet.json` 是工作台格式。拿到厂商坐标模式导出后，可用下列命令只读查看 SQLite 表名和列定义，为新增兼容格式提供依据。 [PuppyPi ROS 2 动作编辑课程](https://wiki.hiwonder.com/projects/PuppyPi/en/latest/docs/21.ROS2_PC_Software_Action_Editing_Course.html#_21-4-coordinate-mode-introduction)
+
+```sh
+uv run python -m sim.action_groups ./Lean_forward.d6ac
+```
 
 ## 接入外部视觉和语音
 
