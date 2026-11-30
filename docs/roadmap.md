@@ -69,7 +69,7 @@ uv run python -m sim --steps 100
 ## L3 原生 ROS 2 集成
 
 - [ ] **L3-01** 选定参考的 ROS 2 发行版和 PuppyPi 固件版本，建立启动文件、ROS 参数、话题重映射和独立命名空间。用真机的接口清单核对 `puppy_control_msgs`、话题、服务和动作。 [代码入口](../examples/ros2_adapter.py)
-  已提供 ROS 2 Humble 参考说明和可设 namespace、WebSocket 地址、速度话题及相机选项的 launch 文件。当前工作区没有可识别的 PuppyPi 连接信息。真机接口核对需要设备上的 `puppy_control_msgs` 版本和 ROS 图，可用只读脚本收集。 [真机接口清单采集脚本](../examples/puppypi_hardware_inventory.sh)
+  已提供 ROS 2 Humble 启动入口、真机与模拟器清单采集及离线对比。报告保留原始名称和类型，支持不同命名空间及显式映射，并记录 `puppy_control_msgs` 版本与已知固件标签。真机实测仍需设备导出的清单。 [采集脚本](../examples/puppypi_hardware_inventory.sh) · [对比工具](../examples/compare_ros_inventory.py)
 - [x] **L3-02** 完成标准消息和 QoS 对接。同步 `/clock` 和 `use_sim_time`，处理扫描、相机、IMU 和里程计的发布策略，为静态 TF 和地图配置正确的历史与持久性。 [ROS 2 QoS](https://github.com/ros2/ros2_documentation/blob/jazzy/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst) [代码入口](../examples/ros2_adapter.py)
   `ros2-test` 已在 ROS 2 Humble 和 Fast DDS 下通过。容器验证了仿真时钟、扫描、IMU、里程计、关节状态、原始及压缩图像、相机内参和晚加入订阅者接收静态 TF。汇总见 `runs/ros2-validation/report.json`，观测数据见 `runs/ros2-smoke.json`。 [容器用例](../validation/ros2.json)
 - [x] **L3-03** 在 RViz 与原生 ROS 2 命令行验证数据、TF 和外部控制。分开验证建图、已有地图定位、Nav2 规划器、控制器、障碍膨胀和恢复行为。 [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) · [Nav2](https://github.com/ros-navigation/navigation2) [代码入口](../scripts/rviz_integration.py)

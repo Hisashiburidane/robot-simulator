@@ -1,6 +1,6 @@
 # ROS 2 reference environment
 
-The adapter is targeted at ROS 2 Humble (the PuppyPi vendor examples use Humble). Load `/opt/ros/humble/setup.bash` before launching it. Firmware compatibility is not inferred from the simulator: compare the device's `ros2 topic list -t`, services, and action servers before using a remapping.
+The adapter targets ROS 2 Humble. Load `/opt/ros/humble/setup.bash` before launching it. Use the inventory collector and offline comparison to review discovered names and types before choosing a remap. Verify message semantics and device behavior against the firmware in use. [Inventory workflow](../README.md#真机与模拟器接口核对)
 
 Start a namespaced bridge with:
 

@@ -158,11 +158,24 @@ rviz2 -d examples/puppypi-slam.rviz --ros-args -p use_sim_time:=true \
 
 上述适配器接收 `/puppypi/cmd_vel`。启动时用 `cmd_topic:=/cmd_vel_nav` 可以练习 Hiwonder 示例里的控制话题，ROS 侧仍带 `/puppypi` 前缀。转到真机时，用 `ros2 topic list -t` 检查所用镜像的名称与类型，再做话题重映射。[PuppyPi 雷达课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/30.ROS2_Lidar_Course.html) · [PuppyPi SLAM 课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/31.ROS2_SLAM_Mapping_Course.html)
 
-PuppyPi 在热点直连模式下的默认地址是 `192.168.149.1`，局域网模式的地址可以在 WonderPi 里长按机器人图标查看。连入真机后，在厂商镜像的 ROS 2 终端中加载工作区，从容器可访问的目录运行下面的脚本。它只读取系统信息、`puppy_control_msgs` 版本和 ROS 图。 [Hiwonder 连接及 ROS 2 环境说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/3.Remote_Tool_Installation_Connection.html) · [采集脚本](examples/puppypi_hardware_inventory.sh)
+### 真机与模拟器接口核对
+
+PuppyPi 在热点直连模式下的默认地址是 `192.168.149.1`，局域网模式的地址可以在 WonderPi 里长按机器人图标查看。需要核对接口时，在厂商镜像的 ROS 2 终端中加载工作区，运行只读采集脚本。可用 `--hardware` 和 `--firmware` 记录已确认的型号和版本。 [Hiwonder 连接及 ROS 2 环境说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/3.Remote_Tool_Installation_Connection.html) · [采集脚本](examples/puppypi_hardware_inventory.sh)
 
 ```sh
 bash puppypi_hardware_inventory.sh > puppypi-hardware-inventory.txt
 ```
+
+在已启动的开发工作台采集模拟器的原生 Humble 接口，然后离线对比两个文件。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml exec -T learning bash -lc \
+  'source /opt/ros/humble/setup.bash && bash examples/puppypi_hardware_inventory.sh --graph-only --hardware simulator' \
+  > simulator-inventory.txt
+uv run python -m examples.compare_ros_inventory simulator-inventory.txt puppypi-hardware-inventory.txt
+```
+
+默认按 `/puppypi` 对比模拟器、按 `/` 对比真机。可用 `--sim-namespace` 和 `--hardware-namespace` 选择其他命名空间。报告列出两边实际名称与类型，`same_type` 表示单一类型名称一致，`different_type` 表示需要核对并转换消息，`multiple_types` 表示同一名称出现了多个类型，`*_only` 表示本次发现中只在一边出现。可用 `--map topic:/scan=/lidar/scan` 显式比较改名后的接口，两端名称都相对各自所选命名空间。加 `--json` 可保存结构化报告。话题、服务或动作采集失败会阻止比较，厂商包缺失会标在报告中。旧脚本的记录标为 `legacy`。报告只核对发现的名称和类型，消息方向、字段、QoS 和真机表现仍需另行验证。
 
 ## ROS 仿真器工程路线图
 
