@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Button from 'antd/es/button'
 import { Arena } from './Arena'
 import type { MechEffects } from './protocol'
@@ -28,15 +28,38 @@ function packStatus(effects: MechEffects | undefined, pack: Pack) {
 export function MechPreview({ section, effects, commandId }: { section?: string; effects?: MechEffects; commandId: string }) {
   // Submitting a command from either entry point returns the bench to live telemetry.
   const [previewAt, setPreviewAt] = useState<string>()
+  const [demo, setDemo] = useState<{ section: string; commandId: string; started: number }>()
+  const [progress, setProgress] = useState(0)
   const [cameraReset, setCameraReset] = useState(0)
   const pack = section && Object.hasOwn(previewPacks, section) ? section as Pack : undefined
-  const previewing = Boolean(previewAt === commandId && pack)
-  const displayed = previewing && pack ? previewPacks[pack] : effects
+  const playing = Boolean(demo && demo.section === section && demo.commandId === commandId)
+  useEffect(() => {
+    if (!demo) return
+    if (!playing) { setDemo(undefined); return }
+    const timer = window.setInterval(() => {
+      const value = (performance.now() - demo.started) / 3000
+      if (value >= 1) setDemo(undefined)
+      else setProgress(value)
+    }, 32)
+    return () => window.clearInterval(timer)
+  }, [demo, playing])
+  const previewing = playing || Boolean(previewAt === commandId && pack)
+  const displayed: MechEffects | undefined = playing ? {
+    ...(section === 'super' ? previewPacks.super : base),
+    display: { clip: section === 'super' ? 'super_salvo' : 'pulse_burst', progress },
+  } : previewing && pack ? previewPacks[pack] : effects
   return <section className="learning-mech" aria-label="机甲装配视图">
     <div className="learning-mech-toolbar">
-      <span role="status">{previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
+      <span role="status">{playing ? '本地试玩' : previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
       <div>
-        {pack && <Button size="small" aria-pressed={previewing} onClick={() => setPreviewAt(previewing ? undefined : commandId)}>
+        {(section === 'super' || section === 'effects') && <Button size="small" onClick={() => {
+          setProgress(0)
+          setDemo({ section, commandId, started: performance.now() })
+        }}>{section === 'super' ? '试玩齐射' : '试玩脉冲炮'}</Button>}
+        {(pack || playing) && <Button size="small" aria-pressed={previewing} onClick={() => {
+          setDemo(undefined)
+          setPreviewAt(previewing ? undefined : commandId)
+        }}>
           {previewing ? '返回 ROS 实况' : '预览装配'}
         </Button>}
         <Button size="small" onClick={() => setCameraReset((value) => value + 1)}>重置视角</Button>

@@ -73,3 +73,23 @@ test('both exhausts follow power, measured RPM, shutdown and the thermal trip', 
     for (const jet of jets) assert.equal(jet.visible, false)
   }
 })
+
+test('the same display sample poses the hatch, miniatures and pulse rings without a local clock', t => {
+  const { draw, part } = bench(t)
+  const mounted = { mounted: true, power: 0, rpm: 0, state: 'standby' }
+  const drawClip = (clip, progress, frames = 1) => draw({ super: mounted, display: { clip, progress } }, frames)
+  const hatch = part('display-left-hatch')
+  const miniature = part('display-missile-left-0')
+  const ring = part('display-pulse-ring-0')
+  drawClip('super_salvo', 0.41)
+  assert.ok(Math.abs(hatch.rotation.x) > 1 && miniature.visible && miniature.position.y > 0.2)
+  const position = miniature.position.clone()
+  drawClip('super_salvo', 0.41, 30)
+  assert.deepEqual(miniature.position, position)
+  drawClip('pulse_burst', 0.41)
+  assert.ok(ring.visible && ring.position.x > 0.1)
+  assert.equal(miniature.visible, false)
+  assert.equal(Math.abs(hatch.rotation.x), 0)
+  drawClip('pulse_burst', 1)
+  assert.equal(ring.visible, false)
+})

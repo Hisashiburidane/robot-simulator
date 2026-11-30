@@ -170,6 +170,13 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     halo.rotation.y = halfTurn
     halo.castShadow = false
   }
+  const pulseRings = [0, 1, 2].map(index => {
+    const ring = surface(light, new THREE.TorusGeometry(0.068, 0.011, 8, 28), pack.charge, 0, 0, 0)
+    ring.name = `display-pulse-ring-${index}`
+    ring.rotation.y = halfTurn
+    ring.castShadow = false
+    return ring
+  })
 
   const superPack = mount(fuselage, -0.33, 0.17)
   superPack.name = 'super-pack'
@@ -179,9 +186,23 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     shell(pod, pack.ceramic, [[-0.34, -0.115], [0.12, -0.126], [0.29, -0.073], [0.34, 0], [0.26, 0.086],
       [0.105, 0.129], [-0.34, 0.115]], 0.175, 0, -0.035, 0)
     block(pod, pack.bronze, 0.052, 0.021, 0.208, 0.104, 0.146, 0)
-    for (const x of [-0.24, -0.177, -0.114, -0.051]) {
-      block(pod, color.frame, 0.038, 0.014, 0.092, x, 0.148, 0)
+    const lid = mount(pod, -0.14, 0.153, side * 0.085)
+    lid.name = side < 0 ? 'display-left-hatch' : 'display-right-hatch'
+    block(pod, color.frame, 0.265, 0.014, 0.15, -0.14, 0.146, 0)
+    block(lid, pack.ceramic, 0.28, 0.023, 0.167, 0, 0.014, -side * 0.084)
+    for (const x of [-0.09, -0.03, 0.03, 0.09]) {
+      block(lid, color.frame, 0.034, 0.011, 0.09, x, 0.03, -side * 0.084)
     }
+    // Miniatures are attached to the pack throughout this authored display sequence.
+    const miniatures = [0, 1].map(index => {
+      const item = mount(pod)
+      item.name = `display-missile-${side < 0 ? 'left' : 'right'}-${index}`
+      ellipse(item, pack.ceramic, 0.021, 0.12, 0, 0, 0)
+      ellipse(item, pack.bronze, 0.023, 0.048, 0.084, 0, 0, 0)
+      const tail = ellipse(item, pack.warning, 0.004, 0.14, -0.125, 0, 0, 0.016)
+      tail.castShadow = false
+      return { item, tail }
+    })
     ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
     ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
     const jet = mount(pod, -0.457, 0.055)
@@ -189,7 +210,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     plumeLayer(jet, pack.plume, 0.097, 1).renderOrder = 2
     plumeLayer(jet, pack.core, 0.059, 0.68).renderOrder = 1
     const marker = block(pod, color.frame, 0.085, 0.025, 0.060, -0.275, 0.155, side * 0.068)
-    return { jet, marker }
+    return { jet, marker, lid, miniatures, side }
   })
   const fold = mount(fuselage, -0.62, 0.16)
   fold.name = 'fold-booster'
@@ -311,6 +332,18 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
     for (const { hinge, side } of doors) hinge.rotation.x = side * (effects?.bay_opening ?? 0) * 1.37
     pulse.visible = effects?.light_active ?? false
+    const beamPhase = effects?.light_progress ?? 0.5
+    pulse.scale.set(0.1 + 1.2 * Math.sin(Math.PI * beamPhase), 1, 1)
+    const clip = effects?.display
+    const burst = clip?.clip === 'pulse_burst' ? clip.progress : -1
+    pulseRings.forEach((ring, i) => {
+      const frame = (burst - 0.20 * i) / 0.58
+      ring.visible = frame >= 0 && frame < 1
+      if (ring.visible) {
+        ring.position.x = 0.045 + frame * 0.6
+        ring.scale.setScalar(0.15 + Math.sin(frame * Math.PI) * 1.4)
+      }
+    })
     const instant = snap || !receivedState || !effects
     receivedState = Boolean(effects)
     // On a shared mount, finish withdrawing the old pack before seating its replacement.
@@ -330,7 +363,19 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const power = THREE.MathUtils.clamp((effects?.super?.power ?? spool * 100) / 100, 0, 1)
     if (power <= 0.5) pack.plume.color.lerpColors(lowFlame, midFlame, power * 2)
     else pack.plume.color.lerpColors(midFlame, highFlame, power * 2 - 1)
-    for (const { jet, marker } of pods) {
+    const salvo = clip?.clip === 'super_salvo' && effects?.super?.mounted ? clip.progress : 0
+    const opening = THREE.MathUtils.smoothstep(salvo, 0, 0.21) * (1 - THREE.MathUtils.smoothstep(salvo, 0.78, 1))
+    for (const { jet, marker, lid, miniatures, side } of pods) {
+      lid.rotation.x = side * opening * 1.4
+      miniatures.forEach(({ item, tail }, i) => {
+        const frame = (salvo - 0.21 - i * 0.15 - (side > 0 ? 0.05 : 0)) / 0.36
+        const u = THREE.MathUtils.clamp(frame, 0, 1)
+        item.visible = opening > 0 && frame < 1
+        item.position.set(-0.15 + 0.78 * u, 0.155 + 0.30 * Math.sin(u * halfTurn), side * (0.038 * (2 * i - 1) + 0.18 * u))
+        item.rotation.z = 0.52 * (1 - u)
+        item.scale.setScalar(1 - THREE.MathUtils.smoothstep(u, 0.74, 1))
+        tail.visible = frame > 0
+      })
       jet.visible = effects?.super?.mounted === true && effects.super.state === 'running' && power > 0 && rpm > 0
       jet.scale.set(0.045 + 0.52 * spool, 0.55 + 0.45 * spool, 0.55 + 0.45 * spool)
       marker.material = effects?.super?.state === 'overheated' ? pack.warning : rpm > 100 ? color.light : color.frame

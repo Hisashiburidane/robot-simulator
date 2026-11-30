@@ -431,6 +431,8 @@ class Bridge:
                 self.publish_clock()
                 if self.simulator.ticks % SAMPLE_TICKS == 0:
                     self.publish_samples()
+                elif self.puppy.mech.display_clip != "idle":
+                    self.publish_mech()
             self.publish_runtime_status(include_clock=False)
             self.action_updates(self.runtime.sim_time_ns)
             return {"success": True, "steps": 1, "sim_time_ns": self.runtime.sim_time_ns}

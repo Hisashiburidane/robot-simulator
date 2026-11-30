@@ -184,6 +184,12 @@ class DeviceCatalog:
             return endpoint(name, MECH_TELEMETRY[name][0], unit=unit)
 
         packs = register("mech_mount", "附件挂架", sample=telemetry("packs"))
+        display = register("mech_display", "模型动画",
+                           salvo=endpoint(f"{MECH}/display/play_super_salvo", "std_srvs/srv/Trigger", "call"),
+                           burst=endpoint(f"{MECH}/display/play_pulse_burst", "std_srvs/srv/Trigger", "call"),
+                           clip=telemetry("display/clip"), progress=telemetry("display/progress", "0–1"))
+        clip_feedback = (feedback(f"{MECH}/display/clip", "最近播放", "text", "data"),
+                         feedback(f"{MECH}/display/progress", "动画进度", "number", "data", unit="%", scale=100))
         super_pack = register("mech_super", "Super Pack",
                               mount=endpoint(f"{MECH}/super/set_mounted", "std_srvs/srv/SetBool", "call"),
                               setting={"kind": "parameter", "name": SUPER_POWER, "node": ADAPTER_NODE,
@@ -275,7 +281,7 @@ class DeviceCatalog:
             {**scene("mech", "机甲附件", ["mech_mount"], [read("查询已装附件", packs["sample"])],
                      feedback(f"{MECH}/packs", "已装附件", "text", "data")),
              "sections": [
-                scene("super", "Super Pack", ["mech_super"], [
+                scene("super", "Super Pack", ["mech_super", "mech_display"], [
                     write("装上 Super Pack", super_pack["mount"], "{data: true}"),
                     set_parameter("低功率测试（40%）", super_pack["setting"], "40"),
                     set_parameter("过热实验（100%）", super_pack["setting"], "100"),
@@ -284,7 +290,8 @@ class DeviceCatalog:
                     write("拆下 Super Pack", super_pack["mount"], "{data: false}"),
                     {"label": "读取设定功率",
                      "argv": ["ros2", "param", "get", super_pack["setting"]["node"], SUPER_POWER]},
-                ], feedback(f"{MECH}/super/state", "推进器状态", "text", "data"),
+                    write("播放微型导弹齐射", display["salvo"], "{}"),
+                ], *clip_feedback, feedback(f"{MECH}/super/state", "推进器状态", "text", "data"),
                    feedback(f"{MECH}/super/power", "设定功率", "number", "data", unit="%"),
                    feedback(f"{MECH}/super/rpm", "转速", "number", "data", unit="rpm"),
                    feedback(f"{MECH}/super/temperature", "温度", "number", "temperature", unit="°C")),
@@ -354,7 +361,8 @@ class DeviceCatalog:
                 ], feedback(f"{MECH}/rvf/state", "雷达状态", "text", "data"),
                    feedback(f"{MECH}/rvf/period", "扫描周期", "number", "data", unit="ms"),
                    feedback(RVF_SCAN, "校准室扫描（最后一帧）", "scan")),
-                scene("effects", "舱门与灯效", ["mech_bay", "mech_light"], [
+                scene("effects", "发射演出与舱门", ["mech_bay", "mech_light", "mech_display"], [
+                    write("播放脉冲炮连发", display["burst"], "{}"),
                     write("打开舱门", bay["command"], "{data: true}"),
                     write("关闭舱门", bay["command"], "{data: false}"),
                     read("读取舱门开度", bay["sample"]),
@@ -362,7 +370,7 @@ class DeviceCatalog:
                     write("熄灭灯效", light_effect["command"], "{data: false}"),
                     read("读取灯效状态", light_effect["sample"]),
                 ], feedback(f"{MECH}/bay/opening", "舱门开度", "number", "data", unit="%", scale=100),
-                   feedback(f"{MECH}/light/active", "镭射灯效", "switch", "data")),
+                   feedback(f"{MECH}/light/active", "镭射灯效", "switch", "data"), *clip_feedback),
              ]},
             scene("voice", "语音文字模拟", ["voice"], [
                 write("启用语音命令", voice["wakeup"], "{data: true}"),

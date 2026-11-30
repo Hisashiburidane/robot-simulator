@@ -151,7 +151,20 @@ ros2 topic echo --once /puppypi/tf
 
 扫描的 `LaserScan` 帧为 `rvf_radar`。TF 链是 `mech_fighter → rvf_mast → rvf_radar`，包含雷达罩升降和旋转，扫描与当次 TF 使用同一仿真时间戳。停止扫描后可收起雷达罩，等状态回到 `stowed` 再拆卸。 [Humble LaserScan](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/LaserScan.msg)
 
-### 舱门与灯效
+### 发射演出与舱门
+
+一分钟试玩：进入「机甲附件 → Super Pack」，点击模型上方的「试玩齐射」。两侧舱盖打开，四枚微型导弹模型依次离舱，随后舱盖收起。「发射演出与舱门」的「试玩脉冲炮」从机首送出三圈紫色光脉冲。本地试玩持续三秒，直接在当前浏览器预览。
+
+要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放微型导弹齐射」，或在「发射演出与舱门」执行「播放脉冲炮连发」。脉冲炮使用机体自带的显示部件，空机也能播放。两个按钮的原生命令如下。
+
+```sh
+ros2 service call /puppypi/sim/mech/display/play_super_salvo std_srvs/srv/Trigger '{}'
+ros2 service call /puppypi/sim/mech/display/play_pulse_burst std_srvs/srv/Trigger '{}'
+ros2 topic echo --once /puppypi/sim/mech/display/clip
+ros2 topic echo --once /puppypi/sim/mech/display/progress
+```
+
+模拟器保留最近片名和 0–1 的进度，1 表示播放完毕。重复播放从头开始，选择新片段会替换旧片段。暂停后可单步检查姿态。中途加入的观察者从当前进度开始。拆下 Super Pack 会清除它的演出，重置实验会清空播放状态。
 
 舱门在 0.6 仿真秒内从全关到全开，开度话题值为 0–1。装饰灯效亮 1.2 仿真秒，发送 false 可熄灭。重置后舱门关闭、灯效熄灭。
 
@@ -160,6 +173,16 @@ ros2 service call /puppypi/sim/mech/bay/set_open std_srvs/srv/SetBool '{data: tr
 ros2 topic echo --once /puppypi/sim/mech/bay/opening
 ros2 topic pub --once /puppypi/sim/mech/light/pulse std_msgs/msg/Bool '{data: true}'
 ```
+
+### 联机 ROS 游戏草案
+
+首个可玩回合设想为两位玩家在一分钟内辨认彩色信标、通过训练门。进入房间即可用按钮开局；想学编程的玩家展开按钮对应的 ROS 命令，用脚本完成同一个操作。每局结束显示得分、用时和自己走过的路线，允许一键再玩。下面是后续实现顺序。
+
+| 顺序 | 玩家可以做什么 | 建议接口与验收方式 |
+| --- | --- | --- |
+| 1 · 同场游玩 | 两个玩家加入同一房间、各自驱动一台虚拟机，第三人旁观 | Python 管理房间、回合时钟和各自的玩家命名空间。先验证断线重连时能恢复回合、得分与机体位置。当前工作台只共享一台模拟器的状态。 |
+| 2 · 编程挑战 | 用本地节点从相机图像识别训练门颜色，在网页上核对结果 | 沿用下文的 RGB8 图像、时间戳和检测框格式。现有图像来自模拟器合成相机。游戏场景相机需单独实现，并用同一帧的图像和检测框对齐验收。回合服务用场景中实际经过的门计分。 |
+| 3 · 赛后分析 | 回看本机路线，与前一局比较 | 记录仿真时钟、各机里程计与过门事件。先比较耗时与路线长度，再考虑更多统计。模型演出沿用共享播放进度。 |
 
 ## 导入本地动作文件
 

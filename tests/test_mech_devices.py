@@ -35,6 +35,33 @@ class MechDeviceTests(unittest.TestCase):
     def state(self, device):
         return self.samples(MECH_STATE)[-1][device]
 
+    def test_display_clips_share_a_playhead_across_observers_pause_step_and_reset(self):
+        self.call("display/play_super_salvo", success=False)
+        self.call("super/set_mounted", data=True)
+        self.call("display/play_super_salvo")
+        self.tick(45)
+        display = self.state("display")
+        self.assertEqual(display, {"clip": "super_salvo", "progress": 0.3})
+        self.call("/sim/pause")
+        self.tick(50)
+        observer = []
+        peer = self.bridge.attach(lambda raw: observer.append(json.loads(raw)))
+        self.bridge.receive(peer, json.dumps({"op": "subscribe", "topic": MECH_STATE}))
+        self.assertEqual(observer[-1]["msg"]["display"], display)
+        self.call("/sim/step")
+        self.assertEqual(observer[-1]["msg"]["display"], self.state("display"))
+        self.assertGreater(self.state("display")["progress"], 0.3)
+        self.call("super/set_mounted", data=False)
+        self.assertEqual(self.state("display")["clip"], "idle")
+        self.call("display/play_pulse_burst")
+        self.call("/sim/resume")
+        self.tick(160)
+        self.assertEqual(self.state("display"), {"clip": "pulse_burst", "progress": 1.0})
+        self.call("display/play_pulse_burst")
+        self.assertEqual(self.state("display")["progress"], 0)
+        self.call("/sim/reset")
+        self.assertEqual(self.state("display"), {"clip": "idle", "progress": 0})
+
     def test_armored_jam_freezes_only_one_panel_and_requires_retry(self):
         self.send(op="subscribe", topic=ARMOR_DIAGNOSTICS)
         self.call("armored/set_mounted", data=True)

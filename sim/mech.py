@@ -15,6 +15,10 @@ SUPER_POWER = "super_power"
 ADAPTER_NODE = "/puppypi_sim_adapter"
 MECH_BAY_STEPS = round(0.6 / TICK)
 MECH_LIGHT_STEPS = round(1.2 / TICK)
+# The server owns only the display clip and playhead. All artwork lives in Three.js.
+DISPLAY_CLIPS = {f"{MECH}/display/play_super_salvo": "super_salvo",
+                 f"{MECH}/display/play_pulse_burst": "pulse_burst"}
+DISPLAY_TICKS = round(3.0 / TICK)
 AMBIENT_C = 25.0
 TRIP_C = 75.0
 RESET_C = 45.0
@@ -24,6 +28,8 @@ NACELLE_SPEED = 0.8
 NACELLE_JOINTS = tuple(f"tornado_{side}_pitch" for side in SIDES)
 
 MECH_TELEMETRY = {
+    f"{MECH}/display/clip": ("std_msgs/msg/String", ("display", "clip")),
+    f"{MECH}/display/progress": ("std_msgs/msg/Float64", ("display", "progress")),
     f"{MECH}/packs": ("std_msgs/msg/String", ("packs",)),
     f"{MECH}/super/state": ("std_msgs/msg/String", ("super", "state")),
     f"{MECH}/super/power": ("std_msgs/msg/UInt8", ("super", "power")),
@@ -52,6 +58,7 @@ TORNADO_SYNC = f"{MECH}/tornado/set_synchronized"
 TORNADO_ANGLES = f"{MECH}/tornado/set_angles"
 NACELLE_SERVICE_TYPE = "puppypi_lab_interfaces/srv/SetNacelleAngles"
 MECH_SERVICES = {
+    **dict.fromkeys(DISPLAY_CLIPS, "std_srvs/srv/Trigger"),
     **dict.fromkeys(MOUNT_SERVICES, SET_BOOL),
     **DEVICE_SERVICES,
     RESET_SUPER: "std_srvs/srv/Trigger",
@@ -65,6 +72,8 @@ MECH_SERVICES = {
 
 def telemetry_samples(state):
     for topic, (kind, path) in MECH_TELEMETRY.items():
+        if path[0] not in state:  # Older simulator snapshots can omit newer devices.
+            continue
         value = state
         for field in path:
             value = value[field]
@@ -113,6 +122,15 @@ class MechAccessories:
         self.bay_target = False
         self.bay_steps = 0
         self.light_until = 0
+        self.display_clip = "idle"
+        self.display_started = 0
+
+    def play_display(self, service, ticks):
+        clip = DISPLAY_CLIPS[service]
+        if clip == "super_salvo" and not self.mounted["super"]:
+            raise ValueError("mount Super Pack before playing its animation")
+        self.display_clip = clip
+        self.display_started = ticks
 
     @property
     def folding(self):
@@ -138,6 +156,8 @@ class MechAccessories:
         if not enabled and pack == "rvf" and (self.radar.deployed or self.radar.position):
             raise ValueError("stow the radar before removing the reconnaissance pack")
         self.mounted[pack] = enabled
+        if pack == "super" and not enabled and self.display_clip == "super_salvo":
+            self.display_clip = "idle"
         if pack == "fold":
             self.fold_phase = "standby" if enabled else "unmounted"
             self.fold_progress = 0.0
@@ -262,6 +282,8 @@ class MechAccessories:
             tornado_state = "at_target" if self.tornado_position == self.tornado_target else "moving"
         return {
             "header": header(stamp, ""),
+            "display": {"clip": self.display_clip, "progress": min(1.0, (ticks - self.display_started) / DISPLAY_TICKS)
+                        if self.display_clip != "idle" else 0.0},
             "packs": " + ".join(pack for pack, installed in self.mounted.items() if installed) or "none",
             "super": {"mounted": self.mounted["super"], "state": super_state, "power": self.power,
                       "rpm": round(self.rpm), "temperature": round(self.temperature, 2)},
@@ -274,4 +296,5 @@ class MechAccessories:
             "rvf": self.radar.snapshot(self.mounted["rvf"]),
             "bay_opening": self.bay_steps / MECH_BAY_STEPS,
             "light_active": ticks < self.light_until,
+            "light_progress": max(0.0, min(1.0, 1 - (self.light_until - ticks) / MECH_LIGHT_STEPS)),
         }

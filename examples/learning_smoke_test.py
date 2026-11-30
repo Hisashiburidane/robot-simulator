@@ -107,6 +107,11 @@ def check_packs(terminal, browser, mech):
 
     assert "success=True" in command("super-mount", "super", 0)
     observed(browser, "/sim/mech/state", lambda msg: msg["super"]["mounted"])
+    for name, section, label in (("super_salvo", "super", "播放微型导弹齐射"),
+                                 ("pulse_burst", "effects", "播放脉冲炮连发")):
+        operation = next(item for item in sections[section] if item["label"] == label)
+        assert "success=True" in run_command(terminal, name, shlex.join(operation["argv"]))
+        observed(browser, "/sim/mech/state", lambda msg: msg["display"]["clip"] == name and msg["display"]["progress"] > 0)
     assert "Set parameter successful" in command("super-heat", "super", 2)
     observed(browser, "/sim/mech/state", lambda msg: msg["super"]["state"] == "overheated")
     assert "success=False" in command("super-early-reset", "super", 4)
