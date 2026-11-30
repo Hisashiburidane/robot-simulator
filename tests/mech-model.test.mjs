@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createMech } from '../src/mechModels.ts'
+
+function bench(t) {
+  const mech = createMech('variable', 'fighter')
+  t.after(() => mech.dispose())
+  return {
+    part: name => mech.model.getObjectByName(name),
+    draw(effects, frames = 1, snap = false) {
+      for (let i = 0; i < frames; i++) mech.update(1 / 60, 0, 'fighter', effects, snap)
+    },
+  }
+}
+
+test('the shared mount completes removal before the replacement arrives', t => {
+  const { part, draw } = bench(t)
+  const superPack = part('super-pack')
+  const tornado = part('tornado-pack')
+  draw({ tornado: { mounted: true, position: [0, 0] } })
+  const seat = tornado.position.clone()
+  assert.equal(tornado.visible, true)
+  draw({ tornado: { mounted: true, position: [0, 0] } }, 12)
+  assert.deepEqual(tornado.position, seat)
+  const replacement = { super: { mounted: true, state: 'standby', power: 0, rpm: 0 } }
+  draw(replacement, 20)
+  assert.ok(tornado.visible && tornado.position.y > seat.y)
+  assert.equal(superPack.visible, false)
+  draw(replacement, 27)
+  assert.ok(!tornado.visible && superPack.visible && superPack.scale.x < 1)
+  draw(replacement, 60)
+  assert.equal(superPack.scale.x, 1)
+})
+
+test('auxiliary mounts reverse from their current pose and speakers move independently', t => {
+  const { part, draw } = bench(t)
+  const accessories = [part('fold-booster'), part('rvf-radar'), part('fold-speaker-left')]
+  draw({})
+  const mounted = { fold: { mounted: true }, rvf: { mounted: true }, speakers: { left: { mounted: true } } }
+  draw(mounted, 15)
+  const heights = accessories.map(pack => pack.position.y)
+  draw({})
+  accessories.forEach((pack, i) => assert.ok(pack.visible && pack.position.y > heights[i]))
+  assert.equal(part('fold-speaker-right').visible, false)
+  draw(mounted, 1, true)
+  for (const pack of accessories) assert.ok(pack.visible && pack.scale.x === 1)
+  draw({}, 1, true)
+  for (const pack of accessories) assert.equal(pack.visible, false)
+})
+
+test('both exhausts follow power, measured RPM, shutdown and the thermal trip', t => {
+  const { part, draw } = bench(t)
+  const jets = [part('super-left-exhaust'), part('super-right-exhaust')]
+  function report(power, rpm, state = 'running') {
+    draw({ super: { mounted: true, power, rpm, state } })
+  }
+  report(10, 1200)
+  const length = jets[0].scale.x
+  const colors = new Set([jets[0].children[0].material.color.getHex()])
+  for (const power of [50, 100]) {
+    report(power, 1200)
+    for (const jet of jets) {
+      assert.equal(jet.visible, true)
+      assert.equal(jet.scale.x, length)
+      colors.add(jet.children[0].material.color.getHex())
+    }
+  }
+  assert.equal(colors.size, 3)
+  report(100, 11000)
+  for (const jet of jets) assert.ok(jet.scale.x > length * 2)
+  for (const [power, state] of [[0, 'standby'], [100, 'overheated']]) {
+    report(power, 6000, state)
+    for (const jet of jets) assert.equal(jet.visible, false)
+  }
+})

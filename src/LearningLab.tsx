@@ -180,7 +180,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
   const [command, setCommand] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
-  const input = useRef<React.ComponentRef<typeof Input>>(null)
+  const input = useRef<React.ComponentRef<typeof Input.TextArea>>(null)
   const terminal = useRef<HTMLDivElement>(null)
   const activeScene = catalog?.scenes.find((scene) => scene.id === sceneId) ?? catalog?.scenes[0]
   const activeSection = activeScene?.sections?.find((section) => section.id === sectionId) ?? activeScene?.sections?.[0]
@@ -289,7 +289,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
       <div className="learning-devices">
         {activeScene?.sections && <Segmented aria-label="机甲附件类型" value={activeSection?.id} onChange={setSectionId}
           options={activeScene.sections.map(({ id, label }) => ({ value: id, label }))} />}
-        {visible && activeScene?.id === 'mech' && <MechPreview section={activeSection?.id} effects={mechEffects} />}
+        {visible && activeScene?.id === 'mech' && <MechPreview section={activeSection?.id} effects={mechEffects}
+          commandId={entries.at(-1)?.id ?? ''} />}
         {activeSection && <div className="learning-mech-feedback">{feedbackCards}</div>}
         {activeSection?.id === 'super' && <p className="learning-hint">过热后将功率设为 0%，等温度降到 45 °C 或以下，再清除保护并重试。</p>}
         {activeSection?.id === 'fold' && <div className="ros-inline">
@@ -336,13 +337,24 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
           </div>)}
         </div>
         <form className="learning-prompt" onSubmit={(event) => { event.preventDefault(); execute(command) }}>
-          <Input ref={input} aria-label="ROS 2 命令" value={command} onChange={(event) => setCommand(event.target.value)}
-            onKeyDown={(event) => { if (event.ctrlKey && event.key.toLowerCase() === 'c' && activeId && !window.getSelection()?.toString()) {
-              event.preventDefault()
-              interrupt()
-            } }} placeholder="ros2 topic list -t" maxLength={8192} spellCheck={false} />
-          {activeId ? <Button onClick={interrupt}>{actionPending ? '取消目标' : '中断'}</Button> :
-            <Button type="primary" htmlType="submit" disabled={!connected || !command.trim()}>执行</Button>}
+          <Input.TextArea ref={input} aria-label="ROS 2 命令" aria-describedby="command-shortcuts" value={command}
+            rows={4} autoSize={{ minRows: 4, maxRows: 12 }} onChange={(event) => setCommand(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault()
+                if (!event.repeat) execute(command)
+              } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && activeId
+                && event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
+                event.preventDefault()
+                interrupt()
+              }
+            }} placeholder="ros2 topic list -t" maxLength={8192} spellCheck={false} />
+          <div className="learning-prompt-actions">
+            <small id="command-shortcuts">Enter 换行 · ⌘ Enter 或 Ctrl Enter 执行</small>
+            {activeId ? <Button onClick={interrupt}>{actionPending ? '取消目标' : '中断'}</Button> :
+              <Button type="primary" htmlType="submit" disabled={!connected || !command.trim()}>执行</Button>}
+          </div>
         </form>
       </section>
     </div>

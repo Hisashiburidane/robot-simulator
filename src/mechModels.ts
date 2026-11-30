@@ -26,6 +26,8 @@ function attachmentMaterials() {
     yellow: coat(0xe2b756),
     charge: new THREE.MeshStandardMaterial({ color: 0xd6b9ff, emissive: 0xb383ff, emissiveIntensity: 1.1 }),
     warning: new THREE.MeshStandardMaterial({ color: 0xff9b4f, emissive: 0xe75a27, emissiveIntensity: 1.25 }),
+    plume: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.78, depthWrite: false, vertexColors: true, toneMapped: false }),
+    core: new THREE.MeshBasicMaterial({ color: 0xfff3d9, transparent: true, depthWrite: false, vertexColors: true, toneMapped: false }),
   }
 }
 
@@ -106,6 +108,39 @@ function exhaust(parent: THREE.Group, color: Skin, x: number, y: number, z: numb
   ellipse(parent, color.light, radius * 0.49, 0.006, x - 0.046, y, z)
 }
 
+// Each pack travels in fuselage-local space, so an interrupted swap can reverse
+// from its current position even while the airframe is changing form.
+function dockingTrack(group: THREE.Group, dx: number, dy: number, dz = 0) {
+  const seated = group.position.clone()
+  let progress = 0
+  return {
+    group,
+    update(installed: boolean, dt: number, snap: boolean) {
+      const target = Number(installed)
+      progress = snap ? target : THREE.MathUtils.clamp(target, progress - dt / 0.72, progress + dt / 0.72)
+      const travel = 1 - THREE.MathUtils.smootherstep(progress, 0, 1)
+      group.visible = progress > 0
+      group.position.set(seated.x + dx * travel, seated.y + dy * travel, seated.z + dz * travel)
+      group.scale.setScalar(THREE.MathUtils.smoothstep(progress, 0, 0.45))
+    },
+  }
+}
+
+function plumeLayer(parent: THREE.Group, material: THREE.MeshBasicMaterial, radius: number, length: number) {
+  const profile = [[1, 0], [0.87, 0.24], [0.5, 0.62], [0, 1]]
+  const geometry = new THREE.LatheGeometry(profile.map(([r, t]) => new THREE.Vector2(r * radius, t * length)), 20)
+  const colors: number[] = []
+  const vertices = geometry.getAttribute('position')
+  for (let i = 0; i < vertices.count; i++) {
+    colors.push(1, 1, 1, 1 - vertices.getY(i) / length)
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
+  geometry.rotateZ(halfTurn)
+  const mesh = new THREE.Mesh(geometry, material)
+  parent.add(mesh)
+  return mesh
+}
+
 function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof attachmentMaterials>) {
   const fuselage = mount(model)
   shell(fuselage, color.frame, [[-0.39, -0.16], [0.26, -0.14], [0.57, -0.051], [0.57, 0.051], [0.26, 0.14], [-0.39, 0.16]], 0.09, 0, -0.059, 0)
@@ -149,9 +184,12 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     }
     ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
     ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
-    const glow = ellipse(pod, color.light, 0.094, 0.014, -0.449, 0.055, 0)
+    const jet = mount(pod, -0.457, 0.055)
+    jet.name = side < 0 ? 'super-left-exhaust' : 'super-right-exhaust'
+    plumeLayer(jet, pack.plume, 0.097, 1).renderOrder = 2
+    plumeLayer(jet, pack.core, 0.059, 0.68).renderOrder = 1
     const marker = block(pod, color.frame, 0.085, 0.025, 0.060, -0.275, 0.155, side * 0.068)
-    return { glow, marker }
+    return { jet, marker }
   })
   const fold = mount(fuselage, -0.62, 0.16)
   fold.name = 'fold-booster'
@@ -251,7 +289,20 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     return { side, wing, leg, foot, forearm: arm(model, color, 0.88) }
   })
 
-  return (speed: number, gait: number, flight: number, effects?: MechEffects) => {
+  const mainTracks = {
+    super: dockingTrack(superPack, -0.24, 0.48),
+    tornado: dockingTrack(tornado, 0.04, 0.54),
+    armored: dockingTrack(armored, 0.16, 0.47),
+  }
+  const mainSlots = ['super', 'tornado', 'armored'] as const
+  const foldTrack = dockingTrack(fold, -0.48, 0.28)
+  const radarTrack = dockingTrack(radar, 0, 0.55)
+  const speakerTracks = speakerPods.map(({ pod, name }) => dockingTrack(pod, 0, 0.22, name === 'left' ? -0.36 : 0.36))
+  const lowFlame = new THREE.Color(0xff802c)
+  const midFlame = new THREE.Color(0x32cfff)
+  const highFlame = new THREE.Color(0x9d75ff)
+  let receivedState = false
+  return (speed: number, gait: number, flight: number, effects?: MechEffects, dt = 0, snap = false) => {
     const upright = 1 - flight
     const walker = 1 - Math.abs(flight * 2 - 1)
     const swinging = Math.min(speed, 0.95) * upright
@@ -260,34 +311,46 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
     for (const { hinge, side } of doors) hinge.rotation.x = side * (effects?.bay_opening ?? 0) * 1.37
     pulse.visible = effects?.light_active ?? false
-    superPack.visible = effects?.super?.mounted ?? false
+    const instant = snap || !receivedState || !effects
+    receivedState = Boolean(effects)
+    // On a shared mount, finish withdrawing the old pack before seating its replacement.
+    for (const slot of mainSlots) {
+      if (!effects?.[slot]?.mounted) mainTracks[slot].update(false, dt, instant)
+    }
+    for (const slot of mainSlots) {
+      if (effects?.[slot]?.mounted && mainSlots.every(other => other === slot || !mainTracks[other].group.visible)) {
+        mainTracks[slot].update(true, dt, instant)
+      }
+    }
+    foldTrack.update(Boolean(effects?.fold?.mounted), dt, instant)
+    radarTrack.update(Boolean(effects?.rvf?.mounted), dt, instant)
+    speakerPods.forEach(({ name }, i) => speakerTracks[i].update(Boolean(effects?.speakers?.[name]?.mounted), dt, instant))
     const rpm = effects?.super?.rpm ?? 0
-    for (const { glow, marker } of pods) {
-      glow.visible = rpm > 100
-      glow.scale.set(1, 0.4 + rpm / 20_000, 0.4 + rpm / 20_000)
+    const spool = THREE.MathUtils.clamp(rpm / 12_000, 0, 1)
+    const power = THREE.MathUtils.clamp((effects?.super?.power ?? spool * 100) / 100, 0, 1)
+    if (power <= 0.5) pack.plume.color.lerpColors(lowFlame, midFlame, power * 2)
+    else pack.plume.color.lerpColors(midFlame, highFlame, power * 2 - 1)
+    for (const { jet, marker } of pods) {
+      jet.visible = effects?.super?.mounted === true && effects.super.state === 'running' && power > 0 && rpm > 0
+      jet.scale.set(0.045 + 0.52 * spool, 0.55 + 0.45 * spool, 0.55 + 0.45 * spool)
       marker.material = effects?.super?.state === 'overheated' ? pack.warning : rpm > 100 ? color.light : color.frame
     }
-    fold.visible = effects?.fold?.mounted ?? false
     const charged = Math.ceil((effects?.fold?.progress ?? 0) * gauge.length)
     gauge.forEach((light, index) => { light.material = index < charged ? pack.charge
       : index === 0 && effects?.fold?.phase === 'checking' ? color.trim : pack.violet })
-    tornado.visible = effects?.tornado?.mounted ?? false
     nacelles.forEach((pivot, index) => {
       // Three.js local +Z points right, opposite to the ROS pitch axis.
       pivot.rotation.z = -(effects?.tornado?.position[index] ?? 0)
     })
-    armored.visible = effects?.armored?.mounted ?? false
     for (const { hinge, light, side, name } of panels) {
       const panel = effects?.armored?.[name]
       hinge.rotation.x = side * (panel?.opening ?? 0) * 1.45
       light.material = panel?.state === 'jammed' ? pack.warning : color.frame
     }
-    for (const { pod, grille, name } of speakerPods) {
+    for (const { grille, name } of speakerPods) {
       const reading = effects?.speakers?.[name]
-      pod.visible = reading?.mounted ?? false
       grille.material = reading?.level ? color.light : color.mechanism
     }
-    radar.visible = effects?.rvf?.mounted ?? false
     const extension = effects?.rvf?.extension ?? 0
     mast.scale.y = 0.28 + extension * 1.15
     mast.position.y = (0.04 + extension * 0.16) / 2
@@ -376,10 +439,10 @@ export function createMech(id: LocalMechId, form: MechForm) {
   animate(0, 0, flight)
   return {
     model,
-    update(dt: number, speed: number, newForm: MechForm, effects?: MechEffects) {
+    update(dt: number, speed: number, newForm: MechForm, effects?: MechEffects, snapAttachments = false) {
       gait += speed * dt * 12
       flight = THREE.MathUtils.damp(flight, flightTarget[newForm], 5.6, dt)
-      animate(speed, gait, flight, effects)
+      animate(speed, gait, flight, effects, dt, snapAttachments)
     },
     dispose() {
       model.removeFromParent()

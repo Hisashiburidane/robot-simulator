@@ -43,7 +43,7 @@ export type SpeakerReading = { mounted: boolean; level: number; frequency: numbe
 export type MechEffects = {
   bay_opening: number
   light_active: boolean
-  super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; rpm: number }
+  super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; power?: number; rpm: number }
   fold?: { mounted: boolean; phase: 'unmounted' | 'standby' | 'checking' | 'charging' | 'complete'; progress: number }
   tornado?: { mounted: boolean; position: [number, number] }
   armored?: { mounted: boolean; left: { opening: number; state: string }; right: { opening: number; state: string } }

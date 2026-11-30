@@ -157,16 +157,17 @@ a.model-status:hover { color: var(--accent); }
 .learning-operation > code { color: var(--mint); font-size: 12px; }
 .learning-endpoint { display: grid; gap: 3px; margin-top: 8px; }
 .learning-terminal { display: grid; grid-template-rows: auto minmax(220px, 420px) auto; min-width: 0; border: 1px solid var(--border); border-radius: 5px; background: #11151a; }
-.learning-terminal-title, .learning-prompt, .learning-entry > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+.learning-terminal-title, .learning-entry > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
 .learning-terminal-title { border-bottom: 1px solid var(--border); }
-.learning-prompt { border-top: 1px solid var(--border); }
-.learning-prompt input { font-family: var(--mono); }
+.learning-prompt { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.learning-prompt textarea { font: 14px/1.5 var(--mono); }
+.learning-prompt-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .learning-history { padding: 8px 12px; overflow: auto; scrollbar-gutter: stable; }
 .learning-history > p { margin-top: 7px; color: var(--text-muted); }
 .learning-entry { padding: 4px 0 10px; }
 .learning-entry + .learning-entry { border-top: 1px solid var(--border); }
 .learning-entry > div { padding: 3px 0; }
-.learning-entry code { overflow-wrap: anywhere; color: var(--accent); }
+.learning-entry code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--accent); }
 .learning-entry pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; color: var(--mint); }
 .learning-entry .learning-stderr { color: #ffc098; }
 .learning-feedback > div { font-size: 13px; }

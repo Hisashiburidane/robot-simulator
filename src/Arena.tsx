@@ -198,6 +198,7 @@ type Props = {
   localYaw: number
   puppy?: PuppyState
   mechEffects?: PuppyState['mech']
+  mechPreview?: boolean
 }
 type ModelStatus = { id: RemoteModelId | 'custom' } & (
   { state: 'loading' | 'loaded' } | { state: 'error'; message: string }
@@ -377,6 +378,8 @@ export function Arena(props: Props) {
     let focus = 0
     let previousState: SimState | undefined
     let previousScan: Scan | undefined
+    let wasPreview = false
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     renderer.setAnimationLoop(() => {
       const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
@@ -443,7 +446,9 @@ export function Arena(props: Props) {
       const speed = state ? Math.hypot(state.velocity.x, state.velocity.y) + 0.16 * Math.abs(state.velocity.yaw) : 0
       phase += speed * dt * 17
       if (mech) {
-        mech.update(dt, speed, mechForm, mechEffects ?? puppy?.mech)
+        const preview = Boolean(live.current.mechPreview)
+        mech.update(dt, speed, mechForm, mechEffects ?? puppy?.mech, reducedMotion.matches || (wasPreview && !preview))
+        wasPreview = preview
       } else if (imported) {
         if (model === 'custom') imported.model.rotation.y = localYaw
         imported.update(dt, speed)

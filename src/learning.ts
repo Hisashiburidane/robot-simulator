@@ -38,7 +38,7 @@ export interface LearningCatalog {
   scenes: LessonScene[]
 }
 
-// A scene button formats its argv as editable text and uses the same execute request as Enter.
+// Scene buttons and the multiline editor submit the same execute request.
 export type TerminalRequest =
   | { op: 'catalog'; id: string }
   | { op: 'execute'; id: string; command: string }

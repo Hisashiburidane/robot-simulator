@@ -8,6 +8,12 @@
       "timeout": 600
     },
     {
+      "name": "mech-visual-feedback",
+      "backend": "three",
+      "command": ["node", "--experimental-strip-types", "--test", "tests/mech-model.test.mjs"],
+      "timeout": 60
+    },
+    {
       "name": "python-and-wire-contracts",
       "backend": "python-virtual-ros",
       "seed": 51,
