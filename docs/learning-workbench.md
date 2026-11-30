@@ -77,7 +77,7 @@ ros2 param set /puppypi/puppypi_sim_adapter super_power 40
 
 ### Fold Booster 取消与重试
 
-装上助推器后发送 Fold 目标。自检需要 0.5 仿真秒，充能时间可设为 2–12 仿真秒。Action 反馈和 `sim/mech/fold/phase`、`sim/mech/fold/progress` 话题来自同一状态。充能时用「取消目标」或 Ctrl+C，原生客户端收到 `CANCELED`，面板回到 `standby`，进度归零。再发一次并等待 `SUCCEEDED`，进度应到 100%。暂停会冻结充能，仍可取消。重置实验会清空挂架，并结束正在运行的目标。
+装上助推器后发送 Fold 目标。自检需要 0.5 仿真秒，充能时间可设为 2–12 仿真秒。Action 反馈和 `sim/mech/fold/phase`、`sim/mech/fold/progress` 话题来自同一状态。充能时用「取消目标」或 Ctrl+C，原生客户端收到 `CANCELED`，面板回到 `standby`，进度归零。再发一次并等待 `SUCCEEDED`，进度应到 100%。暂停会冻结充能，仍可取消。通过 rosbridge 为机甲状态设置 `throttle_rate` 时，暂停期间的控制操作仍会在节流间隔到期后送达最新状态。重置实验会清空挂架，并结束正在运行的目标。
 
 ```sh
 ros2 service call /puppypi/sim/mech/fold/set_mounted std_srvs/srv/SetBool '{data: true}'

@@ -81,6 +81,7 @@ class Peer:
     node: str
     subscriptions: dict = field(default_factory=dict)
     advertised: set = field(default_factory=set)
+    pending_samples: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -181,18 +182,38 @@ class Bridge:
             if not any(topic in (peer.advertised | peer.subscriptions.keys()) for peer in self.peers):
                 self.topics.pop(topic)
 
-    def emit(self, topic, msg):
+    def emit(self, topic, msg, *, keep_latest=False):
         payload = None
         if topic in LATCHED:
             payload = self.latest[topic] = message("publish", topic=topic, msg=msg)
         now = monotonic()
         for peer in self.peers:
-            due = [sub for sub in peer.subscriptions.get(topic, {}).values() if now - sub.last_sent >= sub.throttle]
+            subscriptions = peer.subscriptions.get(topic, {})
+            due = [sub for sub in subscriptions.values() if now - sub.last_sent >= sub.throttle]
             if due:
                 payload = payload or message("publish", topic=topic, msg=msg)
-                peer.send(payload)
-                for sub in due:
-                    sub.last_sent = now
+                self.send_sample(peer, topic, payload, due, now)
+            elif keep_latest and subscriptions and topic in LATCHED:
+                peer.pending_samples.add(topic)
+
+    @staticmethod
+    def send_sample(peer, topic, payload, due, now):
+        peer.send(payload)
+        peer.pending_samples.discard(topic)
+        for sub in due:
+            sub.last_sent = now
+
+    def flush_pending_samples(self, now):
+        # A control can change a latched state when the simulation clock is stopped.
+        for peer in self.peers:
+            for topic in tuple(peer.pending_samples):
+                payload = self.latest.get(topic)
+                if payload is None:
+                    peer.pending_samples.discard(topic)
+                    continue
+                due = [sub for sub in peer.subscriptions.get(topic, {}).values() if now - sub.last_sent >= sub.throttle]
+                if due:
+                    self.send_sample(peer, topic, payload, due, now)
 
     def receive(self, peer, payload):
         packet = {}
@@ -235,6 +256,8 @@ class Bridge:
                 peer.subscriptions[topic].pop(identifier, None)
                 if not peer.subscriptions[topic]:
                     peer.subscriptions.pop(topic)
+            if topic not in peer.subscriptions:
+                peer.pending_samples.discard(topic)
             self.prune_topics()
             return
         if operation == "unadvertise":
@@ -260,8 +283,7 @@ class Bridge:
             subscription = Subscription(interval / 1000)
             peer.subscriptions.setdefault(topic, {})[identifier] = subscription
             if topic in self.latest:
-                peer.send(self.latest[topic])
-                subscription.last_sent = monotonic()
+                self.send_sample(peer, topic, self.latest[topic], (subscription,), monotonic())
             return
         if operation not in ("advertise", "publish"):
             raise ValueError("unsupported operation")
@@ -656,6 +678,7 @@ class Bridge:
             if self.simulator.ticks % SAMPLE_TICKS == 0:
                 self.publish_samples(stamp)
         now = monotonic()
+        self.flush_pending_samples(now)
         for identifier, call in list(self.calls.items()):
             if now > call.deadline:
                 self.calls.pop(identifier)
@@ -699,9 +722,9 @@ class Bridge:
 
     def publish_mech(self):
         snapshot = self.puppy.mech.snapshot(self.simulator.ticks, self.runtime.sim_time_ns)
-        self.emit(MECH_STATE, snapshot)
+        self.emit(MECH_STATE, snapshot, keep_latest=True)
         for topic, sample in telemetry_samples(snapshot):
-            self.emit(topic, sample)
+            self.emit(topic, sample, keep_latest=True)
 
     def publish_runtime_status(self, *, include_clock=True):
         stamp = self.runtime.sim_time_ns

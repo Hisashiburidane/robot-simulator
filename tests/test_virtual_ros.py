@@ -7,6 +7,7 @@ from time import monotonic
 from time import time_ns
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from sim.engine import Simulator
 from sim.protocol import Bridge
@@ -293,6 +294,34 @@ class VirtualRosTests(unittest.TestCase):
         self.assertEqual((fold()["phase"], fold()["progress"], fold()["outcome"]), ("complete", 1, "succeeded"))
         service(mount, {"data": False})
         self.assertEqual(fold()["outcome"], "succeeded")
+
+    def test_throttled_fold_cancel_is_delivered_while_paused(self):
+        topic = "/sim/mech/state"
+        service = self.bridge.service
+        service("/sim/mech/fold/set_mounted", {"data": True})
+        service("/sim/mech/fold/start", {"goal": "first", "charge_seconds": 2.0})
+        self.tick(50)
+        paused_tick = self.sim.ticks
+        service("/sim/pause", {})
+
+        def phases():
+            return [event["msg"]["fold"]["phase"] for event in self.events if event.get("topic") == topic]
+
+        with patch("sim.protocol.monotonic", return_value=10.0) as clock:
+            self.send(op="subscribe", topic=topic, throttle_rate=100)
+            self.assertEqual(phases(), ["charging"])
+            clock.return_value = 10.01
+            service("/sim/mech/fold/cancel", {"goal": "first"})
+            clock.return_value = 10.08
+            self.tick()
+            self.assertEqual(phases(), ["charging"])
+            clock.return_value = 10.11
+            self.tick()
+            self.assertEqual(phases(), ["charging", "standby"])
+            clock.return_value = 11.0
+            self.tick()
+            self.assertEqual(phases(), ["charging", "standby"])
+        self.assertEqual(self.sim.ticks, paused_tick)
 
     def test_tornado_joint_targets_drive_feedback_and_tf(self):
         service = self.bridge.service

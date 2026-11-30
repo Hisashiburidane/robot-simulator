@@ -78,9 +78,9 @@ async def run(port: int, host: str = "127.0.0.1", *, file_actions=None):
     emitted_topics = set()
     original_emit = bridge.emit
 
-    def track_emit(topic, payload):
+    def track_emit(topic, payload, **options):
         emitted_topics.add(topic)
-        return original_emit(topic, payload)
+        return original_emit(topic, payload, **options)
 
     bridge.emit = track_emit
     async with serve(

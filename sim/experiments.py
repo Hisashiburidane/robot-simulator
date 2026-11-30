@@ -361,10 +361,10 @@ class ExperimentRunner:
 
         original_emit = bridge.emit
 
-        def fault_emit(topic, payload):
+        def fault_emit(topic, payload, **options):
             altered = faults.emit(current_tick, topic, payload, scan_sampled=topic == "/scan")
             if altered is not None:
-                original_emit(topic, altered)
+                original_emit(topic, altered, **options)
 
         bridge.emit = fault_emit
         bridge.emit("/tf_static", bridge.static_transforms(0))
