@@ -39,7 +39,12 @@ export type Pose = {
 export type NavPath = { header: { frame_id: string }; poses: Pose[] }
 export type Controls = Partial<Settings> & { layout?: SimState['layout']; preset?: 'ideal' | 'noisy' }
 export type ReplayFrame = { state: SimState; scan: Scan; grid?: Grid }
-export type MechEffects = { bay_opening: number; light_active: boolean }
+export type MechEffects = {
+  bay_opening: number
+  light_active: boolean
+  super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; rpm: number }
+  fold?: { mounted: boolean; phase: 'unmounted' | 'standby' | 'checking' | 'charging' | 'complete'; progress: number }
+}
 export type PuppyState = {
   pose: { stance_x: number; stance_y: number; x_shift: number; height: number; roll: number; pitch: number; yaw: number }
   gait: string

@@ -28,8 +28,11 @@ ros2 topic pub --once NAME TYPE 'YAML'
 ros2 service list [-t]
 ros2 service type NAME
 ros2 service call NAME TYPE 'YAML'
+ros2 param get NODE PARAMETER
+ros2 param set NODE PARAMETER VALUE
 ros2 action list [-t]
-持续订阅可用 Ctrl+C 中断。"""
+ros2 action send_goal NAME TYPE 'YAML' [--feedback]
+持续订阅可用 Ctrl+C 中断。执行折跃目标时，Ctrl+C 向 Action 服务器发送取消请求。"""
 
 
 def checked_argv(command):
@@ -63,6 +66,14 @@ def checked_argv(command):
             # Messages are one inline YAML argument. The native CLI handles field validation.
             if GRAPH_NAME.fullmatch(name) and body.lstrip().startswith("{"):
                 typename(kind, "msg" if argv[1] == "topic" else "srv")
+                return argv
+        case ["ros2", "param", "get", node, key] | ["ros2", "param", "set", node, key, _]:
+            if GRAPH_NAME.fullmatch(node) and re.fullmatch(r"[a-zA-Z_][\w.]*", key, re.ASCII):
+                if len(argv) == 5 or not argv[5].startswith("--"):
+                    return argv
+        case ["ros2", "action", "send_goal", action, kind, body, *flags]:
+            if GRAPH_NAME.fullmatch(action) and body.lstrip().startswith("{") and flags in ([], ["--feedback"]):
+                typename(kind, "action")
                 return argv
     raise ValueError("暂不支持该命令。输入 help 查看可用语法。")
 
@@ -148,10 +159,11 @@ class TerminalSession:
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     env={**os.environ, "PYTHONUNBUFFERED": "1"},
                 )
-                readers = asyncio.gather(self.stream(identifier, "stdout", self.process.stdout),
+                goal_accepted = asyncio.Event() if argv[1:3] == ["action", "send_goal"] else None
+                readers = asyncio.gather(self.stream(identifier, "stdout", self.process.stdout, goal_accepted),
                                          self.stream(identifier, "stderr", self.process.stderr))
                 try:
-                    code = await self.wait_for_command(identifier, argv)
+                    code = await self.wait_for_command(identifier, argv, goal_accepted)
                 finally:
                     await readers
         except OSError as error:
@@ -168,8 +180,8 @@ class TerminalSession:
         reason = "interrupted" if self.interrupted.is_set() else "completed" if code == 0 else "failed"
         await self.send("exit", id=identifier, code=code, reason=reason)
 
-    async def wait_for_command(self, identifier, argv):
-        continuous = argv[1:3] in (["topic", "echo"], ["topic", "hz"]) and "--once" not in argv
+    async def wait_for_command(self, identifier, argv, goal_accepted):
+        continuous = goal_accepted is not None or argv[1:3] in (["topic", "echo"], ["topic", "hz"]) and "--once" not in argv
         exited = asyncio.create_task(self.process.wait())
         interrupted = asyncio.create_task(self.interrupted.wait())
         try:
@@ -177,19 +189,33 @@ class TerminalSession:
                                          timeout=1800 if continuous else 15)
             if exited in done:
                 return exited.result()
-            if interrupted in done:
+            if interrupted in done or goal_accepted is not None:
+                if goal_accepted is not None and not goal_accepted.is_set():
+                    # Humble installs its cancel handler after receiving the goal handle.
+                    ready = asyncio.create_task(goal_accepted.wait())
+                    try:
+                        await asyncio.wait((ready, exited), timeout=2, return_when=asyncio.FIRST_COMPLETED)
+                    finally:
+                        ready.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await ready
+                    if exited.done():
+                        return exited.result()
                 with suppress(ProcessLookupError):
                     self.process.send_signal(signal.SIGINT)
                 try:
-                    return await asyncio.wait_for(asyncio.shield(exited), timeout=2)
+                    code = await asyncio.wait_for(asyncio.shield(exited), timeout=4 if goal_accepted is not None else 2)
                 except asyncio.TimeoutError:
                     with suppress(ProcessLookupError):
                         self.process.kill()
                     await exited
-                    return 130
-            with suppress(ProcessLookupError):
-                self.process.kill()
-            await exited
+                    code = 130
+                if interrupted in done:
+                    return code
+            else:
+                with suppress(ProcessLookupError):
+                    self.process.kill()
+                await exited
             with suppress(ConnectionClosed):
                 await self.send("output", id=identifier, stream="stderr", text="命令超时\n")
             return 124
@@ -198,10 +224,17 @@ class TerminalSession:
             with suppress(asyncio.CancelledError):
                 await interrupted
 
-    async def stream(self, identifier, stream, reader):
+    async def stream(self, identifier, stream, reader, goal_accepted=None):
         decoder = getincrementaldecoder("utf-8")(errors="replace")
+        marker = "Goal accepted with ID:"
+        tail = ""
         while chunk := await reader.read(4096):
             text = decoder.decode(chunk)
+            if goal_accepted is not None and not goal_accepted.is_set():
+                combined = tail + text
+                if marker in combined:
+                    goal_accepted.set()
+                tail = combined[-len(marker):]
             if text:
                 with suppress(ConnectionClosed):
                     await self.send("output", id=identifier, stream=stream, text=text)

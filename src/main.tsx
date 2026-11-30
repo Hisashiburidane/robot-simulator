@@ -122,7 +122,7 @@ function App() {
         <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready}
           visible={workspace === 'learning'} mechPreview={<div className="viewport learning-mech-preview">
             <Arena state={state} showScan={false} cameraReset={0} focusModel={0} closeUp
-              model="variable" mechForm="fighter" localYaw={0} puppy={sim.puppy} />
+              model="variable" mechForm="fighter" localYaw={0} puppy={sim.puppy} mechEffects={sim.mech} />
             <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
           </div>} /></Panel>
       </div>}

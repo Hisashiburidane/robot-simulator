@@ -7,6 +7,10 @@ from sim.action_groups import COORDINATE_LESSONS, LEG_ORDER, ServoAction, action
 from sim.engine import Planar, TICK, clamp, header, number, vector, velocity_axis
 from sim.kinematics import solve_leg_xz
 from sim.mapping import ScanMapper
+from sim.mech import (
+    CANCEL_FOLD, MECH_LIGHT_STEPS, MECH_SERVICES, MECH_STATE, MECH_TOPICS, MOUNT_SERVICES,
+    RESET_SUPER, SET_SUPER, START_FOLD, MechAccessories, telemetry_samples,
+)
 from sim.model_io import parse_detection_report
 from sim.navigation import Navigator, goal_pose
 from sim.perception import COLORS, Camera, Fixture, fixtures, line_bearing, ultrasonic
@@ -20,8 +24,6 @@ STRING = "std_msgs/msg/String"
 RGB = "std_msgs/msg/ColorRGBA"
 MATRIX = "std_msgs/msg/UInt8MultiArray"
 FREQUENCY = "std_msgs/msg/UInt16"
-MECH_BAY_STEPS = round(0.6 / TICK)
-MECH_LIGHT_STEPS = round(1.2 / TICK)
 MODULES = {
     "/color_tracking": "color_track",
     "/kick_ball_demo": "ball_track",
@@ -97,6 +99,7 @@ COURSE_TOPICS = {
     "/sim/mech/bay/opening": "std_msgs/msg/Float64",
     "/sim/mech/light/pulse": "std_msgs/msg/Bool",
     "/sim/mech/light/active": "std_msgs/msg/Bool",
+    **MECH_TOPICS,
     "/sim/environment/set_temperature": "std_msgs/msg/Float64",
     "/sim/environment/set_humidity": "std_msgs/msg/Float64",
 }
@@ -122,6 +125,7 @@ COURSE_SERVICES = {
     "/sim/fixtures": "puppypi_lab/srv/SetFixture",
     "/sim/accessories": "puppypi_lab/srv/SetAccessories",
     "/sim/mech/bay/set_open": SET_BOOL,
+    **MECH_SERVICES,
     "/sim/actions": "puppypi_lab/srv/SetAction",
     "/sim/actions/cancel": TRIGGER,
     "/sim/arm": "puppypi_lab/srv/SetArm",
@@ -222,9 +226,7 @@ class PuppyPi:
         self.buzzer = {}
         self.buzzer_frequency = 0
         self.buzzer_end_tick = 0
-        self.mech_bay_open = False
-        self.mech_bay_step = 0
-        self.mech_light_until = 0
+        self.mech = MechAccessories()
         self.wakeup = True
         self.temperature = 23.5
         self.humidity = 0.5
@@ -519,7 +521,7 @@ class PuppyPi:
             self.buzzer_frequency = frequency
             self.buzzer_end_tick = self.sim.ticks + round(1.0 / TICK)
         elif topic == "/sim/mech/light/pulse":
-            self.mech_light_until = self.sim.ticks + MECH_LIGHT_STEPS if flag(msg) else 0
+            self.mech.light_until = self.sim.ticks + MECH_LIGHT_STEPS if flag(msg) else 0
         elif topic == "/sim/actions/run":
             self.start_action(msg.get("data"))
         elif topic == "/sim/gesture":
@@ -570,8 +572,21 @@ class PuppyPi:
         elif name == "/sim/accessories":
             self.accessories(args)
         elif name == "/sim/mech/bay/set_open":
-            self.mech_bay_open = flag(args)
-            return {"success": True, "message": "bay target is open" if self.mech_bay_open else "bay target is closed"}
+            self.mech.bay_target = flag(args)
+            return {"success": True, "message": "bay target is open" if self.mech.bay_target else "bay target is closed"}
+        elif name in MOUNT_SERVICES:
+            enabled = flag(args)
+            pack = MOUNT_SERVICES[name]
+            self.mech.mount(pack, enabled)
+            return {"success": True, "message": f"{pack} is {'mounted' if enabled else 'unmounted'}"}
+        elif name == RESET_SUPER:
+            return {"success": True, "message": self.mech.reset_fault()}
+        elif name == SET_SUPER:
+            self.mech.set_power(args.get("power"))
+        elif name == START_FOLD:
+            self.mech.start_fold(args.get("goal"), args.get("charge_seconds"))
+        elif name == CANCEL_FOLD:
+            self.mech.cancel_fold(args.get("goal"))
         elif name == "/sim/arm":
             return {"success": True, "joints": self.arm_set(args)}
         elif name == "/sim/actions":
@@ -731,10 +746,7 @@ class PuppyPi:
         sim = self.sim
         if self.run != sim.run:
             self.reset()
-        if self.mech_bay_open:
-            self.mech_bay_step = min(MECH_BAY_STEPS, self.mech_bay_step + 1)
-        else:
-            self.mech_bay_step = max(0, self.mech_bay_step - 1)
+        self.mech.advance()
         if self.timeout is not None and sim.ticks >= self.timeout:
             self.mode_set("idle")
             self.timeout = None
@@ -821,9 +833,10 @@ class PuppyPi:
         front = min(4.0, max(0.02, ultrasonic(self.sim.truth, self.sim.boxes)))
         truth = self.sim.truth.pose()
         truth["position"]["z"] = self.base_z
-        mech = {"bay_opening": self.mech_bay_step / MECH_BAY_STEPS,
-                "light_active": self.sim.ticks < self.mech_light_until}
+        mech = self.mech.snapshot(self.sim.ticks, stamp)
         messages.update({
+            MECH_STATE: mech,
+            **dict(telemetry_samples(mech)),
             "/joint_states": joints,
             "/ultrasonic": {
                 "header": header(stamp, "ultrasonic_link"), "radiation_type": 0, "field_of_view": 0.38,

@@ -1,0 +1,8 @@
+# Charge duration in simulated seconds, from 2 to 12.
+float32 charge_seconds
+---
+bool completed
+string message
+---
+string phase
+float32 progress

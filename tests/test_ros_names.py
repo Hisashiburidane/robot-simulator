@@ -1,6 +1,8 @@
+import shlex
 import unittest
 
 from sim.learning import DeviceCatalog
+from sim.learning_terminal import checked_argv
 from sim.ros_names import RosNames, parse_remaps
 
 
@@ -25,3 +27,19 @@ class RosNamesTests(unittest.TestCase):
             RosNames("lab", {"/scan": "odom"}).validate_endpoints({"/scan", "/odom"})
         with self.assertRaisesRegex(ValueError, "not enabled"):
             RosNames("lab", {"/scan": "ranges"}).validate_endpoints({"/odom"})
+
+    def test_mech_action_and_parameter_commands_follow_native_graph(self):
+        rules = {"/sim/mech/fold/run": "actions/fold", "/sim/mech/super/temperature": "/workshop/temperature"}
+        catalog = DeviceCatalog().catalog("puppypi", "lab/demo", remaps=rules)
+        mech = next(scene for scene in catalog["scenes"] if scene["id"] == "mech")
+        sections = {section["id"]: section for section in mech["sections"]}
+        commands = [item["argv"] for section in sections.values() for item in section["operations"]]
+        for argv in commands:
+            self.assertEqual(checked_argv(shlex.join(argv)), argv)
+        goal = next(argv for argv in commands if argv[2] == "send_goal")
+        power = next(argv for argv in commands if argv[1:3] == ["param", "set"])
+        self.assertEqual(goal[3], "/lab/demo/actions/fold")
+        self.assertEqual(power[3], "/lab/demo/puppypi_sim_adapter")
+        feedback = {item["topic"] for item in sections["super"]["feedback"]}
+        self.assertIn("/sim/mech/super/temperature", feedback)
+        self.assertNotIn("/workshop/temperature", feedback)

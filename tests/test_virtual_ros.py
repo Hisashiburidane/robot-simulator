@@ -227,7 +227,72 @@ class VirtualRosTests(unittest.TestCase):
         self.send(op="publish", topic="/sim/mech/light/pulse", msg={"data": True})
         self.bridge.service("/sim/reset", {})
         self.tick(5)
-        self.assertEqual(latest("/sim/puppy")["mech"], {"bay_opening": 0, "light_active": False})
+        self.assertEqual(latest("/sim/puppy")["mech"]["bay_opening"], 0)
+        self.assertFalse(latest("/sim/puppy")["mech"]["light_active"])
+
+    def test_super_pack_thermal_protection_requires_cooldown_and_off(self):
+        service = self.bridge.service
+        mount = "/sim/mech/super/set_mounted"
+        power = "/sim/mech/super/set_power"
+        reset = "/sim/mech/super/reset_fault"
+        def super_state():
+            return json.loads(self.bridge.latest["/sim/mech/state"])["msg"]["super"]
+        with self.assertRaisesRegex(ValueError, "mount Super"):
+            service(power, {"power": 40})
+        service(mount, {"data": True})
+        with self.assertRaises(ValueError):
+            service(power, {"power": 101})
+        service(power, {"power": 100})
+        self.tick(200)
+        self.assertEqual(super_state()["state"], "overheated")
+        self.assertEqual(super_state()["power"], 100)
+        with self.assertRaisesRegex(ValueError, "45 °C"):
+            service(reset, {})
+        with self.assertRaises(ValueError):
+            service(mount, {"data": False})
+        service(power, {"power": 0})
+        self.tick(300)
+        self.assertLess(super_state()["temperature"], 45)
+        self.assertLess(super_state()["rpm"], 100)
+        self.assertEqual(super_state()["state"], "overheated")
+        service(reset, {})
+        service(power, {"power": 40})
+        self.tick(25)
+        self.assertGreater(super_state()["rpm"], 100)
+        self.assertEqual(super_state()["state"], "running")
+        service("/sim/pause", {})
+        service("/sim/reset", {})
+        self.assertEqual(super_state(), {"state": "unmounted", "mounted": False, "power": 0, "rpm": 0, "temperature": 25})
+
+    def test_fold_cancels_while_paused_and_completes_on_retry(self):
+        service = self.bridge.service
+        mount = "/sim/mech/fold/set_mounted"
+        start = "/sim/mech/fold/start"
+        cancel = "/sim/mech/fold/cancel"
+        def fold():
+            return json.loads(self.bridge.latest["/sim/mech/state"])["msg"]["fold"]
+        with self.assertRaisesRegex(ValueError, "mount Fold"):
+            service(start, {"goal": "first", "charge_seconds": 2.0})
+        service(mount, {"data": True})
+        service(start, {"goal": "first", "charge_seconds": 2.0})
+        self.assertEqual(fold()["phase"], "checking")
+        with self.assertRaisesRegex(ValueError, "active goal"):
+            service(start, {"goal": "second", "charge_seconds": 2.0})
+        self.tick(50)
+        self.assertEqual((fold()["phase"], fold()["progress"]), ("charging", 0.25))
+        service("/sim/pause", {})
+        self.tick(100)
+        self.assertEqual(fold()["progress"], 0.25)
+        with self.assertRaises(ValueError):
+            service(cancel, {"goal": "different"})
+        service(cancel, {"goal": "first"})
+        self.assertEqual((fold()["phase"], fold()["progress"], fold()["outcome"]), ("standby", 0, "canceled"))
+        service(start, {"goal": "second", "charge_seconds": 2.0})
+        service("/sim/resume", {})
+        self.tick(125)
+        self.assertEqual((fold()["phase"], fold()["progress"], fold()["outcome"]), ("complete", 1, "succeeded"))
+        service(mount, {"data": False})
+        self.assertEqual(fold()["outcome"], "succeeded")
 
     def test_external_asr_and_non_replayed_tts_request(self):
         self.subscribe("/sim/speech/heard", "/sim/speech/tts_request")

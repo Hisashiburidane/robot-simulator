@@ -31,6 +31,8 @@ L0–L5 按原编号跟踪。L6 的产品验收覆盖常驻原生 ROS 2 图、�
 - [x] **L6-06** 复用设备目录和命令执行器接入巡线、雷达、相机与识别实验，并验证跨页共享状态。 [代码入口](../src/learning.ts)
 - [x] **L6-07** 接入机甲舱门和镭射灯效课程。通过 ROS 2 服务控制舱门、用话题触发光效，并把仿真状态传给 3D 特写和设备回读。 [代码入口](../sim/learning.py)
   验证由 `learning-test` 覆盖舱门打开、闭合、开度读回与灯效自动熄灭。虚拟 ROS 回归覆盖暂停和重置。 [课程序列及接口](learning-workbench.md#首个设备配置和学习场景)
+- [ ] **L6-08** 验收机甲挂架、Super Pack 的过热恢复和 Fold Booster 的取消重试。 [代码入口](../examples/learning_smoke_test.py)
+  模拟器、ROS 2 接口和页面已实现，待在 Humble 学习容器中运行 `learning-test` 确认原生 CLI 和 Vite 代理结果。 [两项实验](learning-workbench.md#机甲附件实验) · [设备实现](../sim/mech.py)
 
 ## L0 工程框架
 

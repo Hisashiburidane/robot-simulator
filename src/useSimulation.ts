@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { bridgeUrl, stationary, type Controls, type Grid, type NavPath, type Planar, type Pose, type PuppyState, type ReplayFrame, type Scan, type SimState } from './protocol'
+import { bridgeUrl, learningMode, stationary, type Controls, type Grid, type MechEffects, type NavPath, type Planar, type Pose, type PuppyState, type ReplayFrame, type Scan, type SimState } from './protocol'
 
 const subscriptions = ['/sim/state', '/scan', '/sim/map', '/map', '/sim/localization', '/sim/puppy', '/plan']
+if (learningMode) subscriptions.push('/sim/mech/state')
 const replayFrames = (window as Window & { puppypiReplay?: ReplayFrame[] }).puppypiReplay
 
 export function useSimulation() {
@@ -14,6 +15,7 @@ export function useSimulation() {
   const [slam, setSlam] = useState<Grid>()
   const [localization, setLocalization] = useState<Pose>()
   const [puppy, setPuppy] = useState<PuppyState>()
+  const [mech, setMech] = useState<MechEffects>()
   const [path, setPath] = useState<NavPath>()
   const [camera, setCamera] = useState<string>()
   const cameraEnabled = useRef(false)
@@ -90,6 +92,7 @@ export function useSimulation() {
           case '/map': setSlam(packet.msg); break
           case '/sim/localization': setLocalization(packet.msg); break
           case '/sim/puppy': setPuppy(packet.msg); break
+          case '/sim/mech/state': setMech(packet.msg); break
           case '/plan': setPath(packet.msg); break
           case '/image_raw/compressed':
             if (cameraEnabled.current && typeof packet.msg?.data === 'string') {
@@ -108,6 +111,7 @@ export function useSimulation() {
         setSlam(undefined)
         setLocalization(undefined)
         setPuppy(undefined)
+        setMech(undefined)
         setPath(undefined)
         setCamera(undefined)
         retry = setTimeout(connect, 1200)
@@ -141,5 +145,5 @@ export function useSimulation() {
     setPaused(pause.current)
   }
 
-  return { connected, state, scan, grid, slam, localization, puppy, path, camera, setCameraStream, error, send, drive, stop, configure, reset, replay: Boolean(replayFrames), paused, togglePause }
+  return { connected, state, scan, grid, slam, localization, puppy, mech, path, camera, setCameraStream, error, send, drive, stop, configure, reset, replay: Boolean(replayFrames), paused, togglePause }
 }

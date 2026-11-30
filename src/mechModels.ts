@@ -122,6 +122,24 @@ function buildVariable(model: THREE.Group, color: Skin) {
     halo.castShadow = false
   }
 
+  const superPack = mount(fuselage, -0.28, 0.13)
+  superPack.name = 'super-pack'
+  const pods = [-1, 1].map((side) => {
+    const pod = mount(superPack, 0, 0, side * 0.235)
+    block(pod, color.mechanism, 0.28, 0.045, 0.20, 0, -0.026, -side * 0.055)
+    ellipse(pod, color.armor, 0.086, 0.37, -0.07, 0.01, 0, 0.10)
+    ellipse(pod, color.frame, 0.103, 0.081, -0.25, 0.01, 0, 0.11)
+    const glow = ellipse(pod, color.light, 0.076, 0.015, -0.299, 0.01, 0)
+    const marker = block(pod, color.frame, 0.10, 0.017, 0.056, -0.034, 0.097, 0)
+    return { glow, marker }
+  })
+  const fold = mount(fuselage, -0.18, 0.235)
+  fold.name = 'fold-booster'
+  shell(fold, color.frame, [[-0.27, -0.072], [0.065, -0.079], [0.15, 0], [0.065, 0.079], [-0.27, 0.072]], 0.098, 0, 0, 0)
+  block(fold, color.armor, 0.33, 0.038, 0.11, -0.061, 0.095, 0)
+  const gauge = [-0.15, -0.086, -0.022, 0.042].map((x) =>
+    block(fold, color.mechanism, 0.048, 0.019, 0.080, x, 0.116, 0))
+
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
     shell(wing, color.armor, [[0.28, 0], [-0.12, side * 0.45], [-0.27, side * 0.48], [-0.23, side * 0.24], [-0.39, 0]], 0.036, 0, 0, 0)
@@ -151,6 +169,17 @@ function buildVariable(model: THREE.Group, color: Skin) {
     fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
     for (const { hinge, side } of doors) hinge.rotation.x = side * (effects?.bay_opening ?? 0) * 1.37
     pulse.visible = effects?.light_active ?? false
+    superPack.visible = effects?.super?.mounted ?? false
+    const rpm = effects?.super?.rpm ?? 0
+    for (const { glow, marker } of pods) {
+      glow.visible = rpm > 100
+      glow.scale.set(1, 0.4 + rpm / 20_000, 0.4 + rpm / 20_000)
+      marker.material = effects?.super?.state === 'overheated' ? color.trim : rpm > 100 ? color.light : color.frame
+    }
+    fold.visible = effects?.fold?.mounted ?? false
+    const charged = Math.ceil((effects?.fold?.progress ?? 0) * gauge.length)
+    gauge.forEach((light, index) => { light.material = index < charged ? color.light
+      : index === 0 && effects?.fold?.phase === 'checking' ? color.trim : color.mechanism })
     deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
     deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
     for (const { side, wing, leg, foot, forearm } of limbs) {

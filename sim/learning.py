@@ -6,6 +6,7 @@ change it. ROS topic and service discovery remains the authority on availability
 
 from typing import Literal, Protocol, TypedDict
 
+from sim.mech import ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, MECH, MECH_TELEMETRY, RESET_SUPER, SUPER_POWER
 from sim.ros_names import RosNames
 
 
@@ -45,15 +46,20 @@ class FeedbackBinding(TypedDict):
     view: Literal["number", "switch", "color", "matrix", "image", "trajectory", "scan", "objects", "detections", "text"]
     label: str
     unit: str | None
+    scale: int
 
 
-class LessonScene(TypedDict):
+class LessonSection(TypedDict):
     id: str
     label: str
     device_ids: list[str]
     # These names must resolve in the active profile. Populate from profile bindings.
     operations: list[LessonOperation]
     feedback: list[FeedbackBinding]
+
+
+class LessonScene(LessonSection, total=False):
+    sections: list[LessonSection]
 
 
 class LearningCatalog(TypedDict):
@@ -84,13 +90,14 @@ class LearningSession(Protocol):
 
 
 def endpoint(name, ros_type, operation="subscribe", unit=None) -> Endpoint:
-    return {"name": name, "kind": "service" if operation == "call" else "topic",
+    kind = {"call": "service", "send_goal": "action"}.get(operation, "topic")
+    return {"name": name, "kind": kind,
             "ros_type": ros_type, "operation": operation, "node": None, "unit": unit}
 
 
-def feedback(topic, label, view, *path, unit=None) -> FeedbackBinding:
+def feedback(topic, label, view, *path, unit=None, scale=1) -> FeedbackBinding:
     return {"source": "virtual", "topic": topic, "label": label, "view": view,
-            "field_path": list(path), "unit": unit}
+            "field_path": list(path), "unit": unit, "scale": scale}
 
 
 class DeviceCatalog:
@@ -103,8 +110,11 @@ class DeviceCatalog:
 
         def register(identity, label, **interfaces):
             for item in interfaces.values():
-                registered.add(item["name"])
-                item["name"] = names.resolve(item["name"])
+                if item["kind"] == "parameter":
+                    item["node"] = names.prefix + item["node"]
+                else:
+                    registered.add(item["name"])
+                    item["name"] = names.resolve(item["name"])
             devices[identity] = {"id": identity, "label": label, "endpoints": list(interfaces.values())}
             return interfaces
 
@@ -117,6 +127,9 @@ class DeviceCatalog:
 
         def scene(identity, label, device_ids, operations, *bindings) -> LessonScene:
             return {"id": identity, "label": label, "device_ids": device_ids, "operations": operations, "feedback": list(bindings)}
+
+        def set_parameter(label, item, payload) -> LessonOperation:
+            return {"label": label, "argv": ["ros2", "param", "set", item["node"], item["name"], payload]}
 
         temperature = register("temperature", "温度计",
                                sample=endpoint("/sim/temperature", "sensor_msgs/msg/Temperature", unit="°C"),
@@ -137,7 +150,7 @@ class DeviceCatalog:
                 write("湿度设为 65%", humidity["setting"], "{data: 0.65}"),
                 {"label": "测量温度发布频率", "argv": ["ros2", "topic", "hz", temperature["sample"]["name"]]},
             ], feedback("/sim/temperature", "温度", "number", "temperature", unit="°C"),
-               feedback("/sim/humidity", "相对湿度", "number", "relative_humidity", unit="%")),
+               feedback("/sim/humidity", "相对湿度", "number", "relative_humidity", unit="%", scale=100)),
         ]
         if profile == "environment":
             names.validate_endpoints(registered, require_known=False)
@@ -159,6 +172,23 @@ class DeviceCatalog:
         light_effect = register("mech_light", "镭射灯效",
                                 command=endpoint("/sim/mech/light/pulse", "std_msgs/msg/Bool", "publish"),
                                 sample=endpoint("/sim/mech/light/active", "std_msgs/msg/Bool"))
+        def telemetry(path, unit=None):
+            name = f"{MECH}/{path}"
+            return endpoint(name, MECH_TELEMETRY[name][0], unit=unit)
+
+        packs = register("mech_mount", "附件挂架", sample=telemetry("packs"))
+        super_pack = register("mech_super", "Super Pack",
+                              mount=endpoint(f"{MECH}/super/set_mounted", "std_srvs/srv/SetBool", "call"),
+                              setting={"kind": "parameter", "name": SUPER_POWER, "node": ADAPTER_NODE,
+                                       "ros_type": "integer", "operation": "set", "unit": "%"},
+                              power=telemetry("super/power", "%"),
+                              temperature=telemetry("super/temperature", "°C"),
+                              speed=telemetry("super/rpm", "rpm"), state=telemetry("super/state"),
+                              reset=endpoint(RESET_SUPER, "std_srvs/srv/Trigger", "call"))
+        fold_pack = register("mech_fold", "Fold Booster",
+                             mount=endpoint(f"{MECH}/fold/set_mounted", "std_srvs/srv/SetBool", "call"),
+                             goal=endpoint(FOLD_ACTION, FOLD_TYPE, "send_goal"),
+                             phase=telemetry("fold/phase"), progress=telemetry("fold/progress", "0–1"))
         voice = register("voice", "模拟语音",
                          input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
                          asr=endpoint("/sim/speech/asr_result", "std_msgs/msg/String", "publish"),
@@ -207,15 +237,41 @@ class DeviceCatalog:
                 read("读取当前蜂鸣频率", buzzer["sample"]),
             ], feedback("/sim/matrix/columns", "点阵", "matrix", "data"),
                feedback("/sim/buzzer/frequency", "当前蜂鸣频率（0 表示静音）", "number", "data", unit="Hz")),
-            scene("mech", "机甲附件", ["mech_bay", "mech_light"], [
-                write("打开舱门", bay["command"], "{data: true}"),
-                write("关闭舱门", bay["command"], "{data: false}"),
-                read("读取舱门开度", bay["sample"]),
-                write("触发镭射灯效", light_effect["command"], "{data: true}"),
-                write("熄灭灯效", light_effect["command"], "{data: false}"),
-                read("读取灯效状态", light_effect["sample"]),
-            ], feedback("/sim/mech/bay/opening", "舱门开度", "number", "data", unit="%"),
-               feedback("/sim/mech/light/active", "镭射灯效", "switch", "data")),
+            {**scene("mech", "机甲附件", ["mech_mount"], [read("查询已装附件", packs["sample"])],
+                     feedback(f"{MECH}/packs", "已装附件", "text", "data")),
+             "sections": [
+                scene("super", "Super Pack", ["mech_super"], [
+                    write("装上 Super Pack", super_pack["mount"], "{data: true}"),
+                    set_parameter("低功率测试（40%）", super_pack["setting"], "40"),
+                    set_parameter("过热实验（100%）", super_pack["setting"], "100"),
+                    set_parameter("关闭推进器", super_pack["setting"], "0"),
+                    write("清除过热保护", super_pack["reset"], "{}"),
+                    write("拆下 Super Pack", super_pack["mount"], "{data: false}"),
+                    {"label": "读取设定功率",
+                     "argv": ["ros2", "param", "get", super_pack["setting"]["node"], SUPER_POWER]},
+                ], feedback(f"{MECH}/super/state", "推进器状态", "text", "data"),
+                   feedback(f"{MECH}/super/power", "设定功率", "number", "data", unit="%"),
+                   feedback(f"{MECH}/super/rpm", "转速", "number", "data", unit="rpm"),
+                   feedback(f"{MECH}/super/temperature", "温度", "number", "temperature", unit="°C")),
+                scene("fold", "Fold Booster", ["mech_fold"], [
+                    write("装上 Fold Booster", fold_pack["mount"], "{data: true}"),
+                    {"label": "发起折跃（充能 8 秒）",
+                     "argv": ["ros2", "action", "send_goal", fold_pack["goal"]["name"], FOLD_TYPE,
+                              "{charge_seconds: 8.0}", "--feedback"]},
+                    write("拆下 Fold Booster", fold_pack["mount"], "{data: false}"),
+                    {"label": "列出 Action 接口", "argv": ["ros2", "action", "list", "-t"]},
+                ], feedback(f"{MECH}/fold/phase", "折跃阶段", "text", "data"),
+                   feedback(f"{MECH}/fold/progress", "充能进度", "number", "data", unit="%", scale=100)),
+                scene("effects", "舱门与灯效", ["mech_bay", "mech_light"], [
+                    write("打开舱门", bay["command"], "{data: true}"),
+                    write("关闭舱门", bay["command"], "{data: false}"),
+                    read("读取舱门开度", bay["sample"]),
+                    write("触发镭射灯效", light_effect["command"], "{data: true}"),
+                    write("熄灭灯效", light_effect["command"], "{data: false}"),
+                    read("读取灯效状态", light_effect["sample"]),
+                ], feedback(f"{MECH}/bay/opening", "舱门开度", "number", "data", unit="%", scale=100),
+                   feedback(f"{MECH}/light/active", "镭射灯效", "switch", "data")),
+             ]},
             scene("voice", "语音文字模拟", ["voice"], [
                 write("启用语音命令", voice["wakeup"], "{data: true}"),
                 write("注入识别文本：查询温度", voice["input"], "{data: '温度'}"),

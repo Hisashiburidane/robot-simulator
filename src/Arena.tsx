@@ -197,6 +197,7 @@ type Props = {
   localFile?: File
   localYaw: number
   puppy?: PuppyState
+  mechEffects?: PuppyState['mech']
 }
 type ModelStatus = { id: RemoteModelId | 'custom' } & (
   { state: 'loading' | 'loaded' } | { state: 'error'; message: string }
@@ -359,7 +360,7 @@ export function Arena(props: Props) {
     let previousScan: Scan | undefined
 
     renderer.setAnimationLoop(() => {
-      const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy } = live.current
+      const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
       if (model !== selectedModel || model === 'custom' && selectedFile !== localFile) selectModel(model, mechForm, localFile)
       const currentLayout = state?.layout ?? 'warehouse'
       if (layout !== currentLayout) {
@@ -423,7 +424,7 @@ export function Arena(props: Props) {
       const speed = state ? Math.hypot(state.velocity.x, state.velocity.y) + 0.16 * Math.abs(state.velocity.yaw) : 0
       phase += speed * dt * 17
       if (mech) {
-        mech.update(dt, speed, mechForm, puppy?.mech)
+        mech.update(dt, speed, mechForm, mechEffects ?? puppy?.mech)
       } else if (imported) {
         if (model === 'custom') imported.model.rotation.y = localYaw
         imported.update(dt, speed)

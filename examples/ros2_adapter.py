@@ -12,6 +12,7 @@ from time import monotonic, monotonic_ns
 import rclpy
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.clock import Clock as RosClock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -27,6 +28,7 @@ from tf2_ros import Buffer, TransformException
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
+from sim.mech import ADAPTER_NODE, FOLD_ACTION, MECH_STATE, MECH_TELEMETRY, MOUNT_SERVICES, RESET_SUPER, telemetry_samples
 from sim.perception import fixtures
 from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 from sim.world import WORLD
@@ -34,7 +36,7 @@ from sim.world import WORLD
 
 class SimulatorAdapter(Node):
     def __init__(self, socket, cmd_topic, camera, namespace="", ground_truth=False, *, learning=False, remaps=None):
-        super().__init__("puppypi_sim_adapter", namespace=namespace)
+        super().__init__(ADAPTER_NODE.lstrip("/"), namespace=namespace)
         self.socket = socket
         self.cmd_topic = cmd_topic
         self.namespace = self.get_namespace().strip("/")
@@ -84,7 +86,11 @@ class SimulatorAdapter(Node):
             "/sim/environment/set_humidity": Float64,
         }
         services = {}
+        self.mech_ros = None
         if learning:
+            from examples.mech_ros import OUTPUTS, MechRos
+
+            outputs.update(OUTPUTS)
             controls.update({
                 "/sim/led/set_color": ColorRGBA, "/sim/matrix/set_columns": UInt8MultiArray,
                 "/sim/buzzer/beep": UInt16, "/sim/speech/say": String, "/sim/voice": String,
@@ -102,19 +108,24 @@ class SimulatorAdapter(Node):
                 "/sim/vision/enable_gesture": (SetBool, self.skill_service("gesture")),
                 "/sim/mech/bay/set_open": (SetBool, self.set_mech_bay),
             }
-        self.names.validate_endpoints(outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"})
+            services.update({service: (SetBool, self.mech_mount(service)) for service in MOUNT_SERVICES})
+            services[RESET_SUPER] = (Trigger, self.reset_super)
+        graph = outputs.keys() | controls.keys() | services.keys() | {cmd_topic, "/map"}
+        self.names.validate_endpoints(graph | ({FOLD_ACTION} if learning else set()))
         self.outputs = {}
         self.camera_topics = camera_outputs if learning else {}
         self.active_camera = set()
         for topic, (kind, qos) in outputs.items():
             self.outputs[topic] = (kind, self.create_publisher(kind, self.topic_name(topic), qos))
-            if topic not in self.camera_topics:
+            if topic not in self.camera_topics and topic not in MECH_TELEMETRY:
                 socket.send(json.dumps({"op": "subscribe", "topic": topic}))
         for topic, kind in controls.items():
             self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
         for service, (kind, callback) in services.items():
             self.create_service(kind, self.topic_name(service), callback)
         if learning:
+            self.mech_ros = MechRos(self)
+            socket.send(json.dumps({"op": "subscribe", "topic": MECH_STATE}))
             self.create_timer(0.2, self.update_camera_subscriptions)
         self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
         self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
@@ -122,7 +133,7 @@ class SimulatorAdapter(Node):
         # Humble's TransformListener subscribes to the global TF topics.
         self.create_subscription(TFMessage, self.topic_name("/tf"), self.receive_tf, 50)
         self.create_subscription(TFMessage, self.topic_name("/tf_static"), self.receive_static_tf, latched)
-        self.create_timer(0.01, self.read)
+        self.create_timer(0.01, self.read, clock=RosClock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(0.2, self.localization)
 
     def receive_tf(self, message):
@@ -175,6 +186,14 @@ class SimulatorAdapter(Node):
 
     def set_mech_bay(self, request, response):
         return self.complete_service(response, "/sim/mech/bay/set_open", {"data": request.data})
+
+    def mech_mount(self, service):
+        def relay(request, response):
+            return self.complete_service(response, service, {"data": request.data})
+        return relay
+
+    def reset_super(self, _request, response):
+        return self.complete_service(response, RESET_SUPER, {})
 
     def list_actions(self, _request, response):
         try:
@@ -277,14 +296,23 @@ class SimulatorAdapter(Node):
             except TimeoutError:
                 break
             self.receive_packet(packet)
+        if self.mech_ros:
+            self.mech_ros.update()
 
     def receive_packet(self, packet):
         if packet["op"] == "status":
             self.get_logger().warning(packet["msg"])
         if packet["op"] != "publish":
             return
-        kind, publisher = self.outputs[packet["topic"]]
-        data = packet["msg"]
+        if packet["topic"] == MECH_STATE:
+            self.mech_ros.snapshot = packet["msg"]
+            for topic, data in telemetry_samples(self.mech_ros.snapshot):
+                self.publish_sample(topic, data)
+            return
+        self.publish_sample(packet["topic"], packet["msg"])
+
+    def publish_sample(self, topic, data):
+        kind, publisher = self.outputs[topic]
         if kind is TFMessage:
             data["transforms"] = [
                 entry for entry in data["transforms"]
@@ -338,6 +366,9 @@ def main():
             try:
                 rclpy.spin(adapter)
             finally:
+                if adapter.mech_ros:
+                    with suppress(ConnectionClosed, OSError):
+                        adapter.mech_ros.destroy()
                 adapter.destroy_node()
     except (ConnectionClosed, OSError) as error:
         raise SystemExit(f"Simulator connection closed: {error}") from error

@@ -9,6 +9,7 @@ from time import monotonic
 
 from sim.engine import TICK, header, transform, vector
 from sim.mapping import MappingSession, ScanMapper, export_grid, import_grid
+from sim.mech import MECH_SERVICES, MECH_STATE, MECH_TOPICS, telemetry_samples
 from sim.perception import Fixture
 from sim.puppy import COURSE_ACTIONS, COURSE_SERVICES, COURSE_TOPICS, COURSE_WRITES
 from sim.runtime import SAMPLE_TICKS, SimulationRuntime
@@ -32,7 +33,7 @@ SKILL_CONTROLS = {
     "/color_tracking/stop", "/sim/skills",
 }
 LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech",
-           "/sim/actions/state", "/sim/speech/heard", "/sim/vision/external_result", "/sim/gesture/recognized"}
+           "/sim/actions/state", "/sim/speech/heard", "/sim/vision/external_result", "/sim/gesture/recognized", *MECH_TOPICS}
 SPEECH_INPUTS = {"/tts_node/tts_text", "/agent_process/result", "/sim/speech/say", "/sim/voice", "/sim/speech/asr_result"}
 DISCOVERY = (
     "topics", "topic_type", "nodes", "services", "service_type", "action_servers", "action_type",
@@ -426,6 +427,8 @@ class Bridge:
             elif service in SKILL_CONTROLS:
                 self.take_control("skill")
             values = self.puppy.service(service, args)
+            if service in MECH_SERVICES:
+                self.publish_mech()
             if service == "/sim/actions/cancel":
                 self.emit("/sim/actions/state", {"data": self.puppy.action_status})
             if fixture_snapshot is not None:
@@ -460,6 +463,7 @@ class Bridge:
             self.latest.pop(topic, None)
         self.clear_map()
         self.publish_runtime_status()
+        self.publish_mech()
         return {"success": True}
 
     def restore_fixture_snapshot(self, fixtures):
@@ -691,6 +695,12 @@ class Bridge:
     def publish_clock(self):
         stamp = self.runtime.sim_time_ns
         self.emit("/clock", {"clock": header(stamp, "")["stamp"]})
+
+    def publish_mech(self):
+        snapshot = self.puppy.mech.snapshot(self.simulator.ticks, self.runtime.sim_time_ns)
+        self.emit(MECH_STATE, snapshot)
+        for topic, sample in telemetry_samples(snapshot):
+            self.emit(topic, sample)
 
     def publish_runtime_status(self, *, include_clock=True):
         stamp = self.runtime.sim_time_ns

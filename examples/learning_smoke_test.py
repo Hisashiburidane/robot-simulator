@@ -34,7 +34,7 @@ def wait(socket, accept, seconds=10):
 
 
 def connect_web(path):
-    deadline = monotonic() + 25
+    deadline = monotonic() + 60
     while True:
         try:
             return connect(f"ws://{WEB}{path}", origin=ORIGIN, open_timeout=2)
@@ -80,6 +80,55 @@ def check_catalog(catalog):
     assert all(set(scene["device_ids"]) <= ids for scene in catalog["scenes"])
 
 
+# TODO(L6-08): Run the pack test against the Humble learning stack.
+def check_packs(terminal, browser, mech):
+    sections = {section["id"]: section["operations"] for section in mech["sections"]}
+
+    def command(identifier, section, index):
+        return run_command(terminal, identifier, shlex.join(sections[section][index]["argv"]))
+
+    assert "success=True" in command("super-mount", "super", 0)
+    observed(browser, "/sim/mech/state", lambda msg: msg["super"]["mounted"])
+    assert "Set parameter successful" in command("super-heat", "super", 2)
+    observed(browser, "/sim/mech/state", lambda msg: msg["super"]["state"] == "overheated")
+    assert "success=False" in command("super-early-reset", "super", 4)
+    assert "Set parameter successful" in command("super-off", "super", 3)
+    observed(browser, "/sim/mech/state", lambda msg: msg["super"]["temperature"] <= 45)
+    assert "success=True" in command("super-reset", "super", 4)
+    assert "Set parameter successful" in command("super-retry", "super", 1)
+    observed(browser, "/sim/mech/state", lambda msg: msg["super"]["rpm"] >= 1000)
+    rpm = run_command(terminal, "super-rpm", f"ros2 topic echo --once {native('/sim/mech/super/rpm')}")
+    assert int(rpm.split("data: ")[1].splitlines()[0]) >= 1000, rpm
+    command("super-retry-off", "super", 3)
+
+    assert "success=True" in command("fold-mount", "fold", 0)
+    goal_args = sections["fold"][1]["argv"]
+    assert native("/sim/mech/fold/run") in goal_args, goal_args
+    send(terminal, op="execute", id="fold-cancel", command=shlex.join(goal_args))
+    observed(browser, "/sim/mech/state", lambda msg: msg["fold"]["phase"] == "charging")
+    virtual_call(browser, "/sim/pause", {})
+    try:
+        send(terminal, op="interrupt", id="fold-cancel")
+        events = []
+
+        def canceled(packet):
+            assert packet["id"] == "fold-cancel", packet
+            events.append(packet)
+            return packet["op"] in ("exit", "error")
+
+        final = wait(terminal, canceled)
+        output = "".join(event["text"] for event in events if event["op"] == "output")
+        assert final["op"] == "exit" and final["reason"] == "interrupted" and "CANCELED" in output, events
+        observed(browser, "/sim/mech/state", lambda msg: msg["fold"]["phase"] == "standby")
+    finally:
+        virtual_call(browser, "/sim/resume", {})
+    retry = [*goal_args[:5], "{charge_seconds: 2.0}", "--feedback"]
+    result = run_command(terminal, "fold-retry", shlex.join(retry))
+    assert "Feedback:" in result and "SUCCEEDED" in result, result
+    observed(browser, "/sim/mech/state", lambda msg: msg["fold"]["progress"] == 1)
+    assert "success=True" in command("fold-remove", "fold", 2)
+
+
 def main():
     with connect_web("/learn") as terminal, connect_web("/rosbridge") as browser:
         with urlopen(f"http://{WEB}/", timeout=5) as page:
@@ -95,7 +144,7 @@ def main():
                       "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech",
                       "/sim/actions/state", "/joint_states", "/sim/speech/heard", "/sim/speech/tts_request",
                       "/sim/vision/external_result", "/sim/gesture/recognized",
-                      "/sim/mech/bay/opening", "/sim/mech/light/active"):
+                      "/sim/mech/bay/opening", "/sim/mech/light/active", "/sim/mech/state"):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
@@ -133,7 +182,8 @@ def main():
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 880)
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 0)
         mech = next(scene for scene in catalog["scenes"] if scene["id"] == "mech")
-        open_bay = next(operation["argv"] for operation in mech["operations"] if operation["label"] == "打开舱门")
+        effects = next(section["operations"] for section in mech["sections"] if section["id"] == "effects")
+        open_bay = next(operation["argv"] for operation in effects if operation["label"] == "打开舱门")
         assert native("/sim/mech/bay/set_open") in open_bay, open_bay
         assert "success=True" in run_command(terminal, "bay-open", shlex.join(open_bay))
         observed(browser, "/sim/mech/bay/opening", lambda msg: msg["data"] == 1.0)
@@ -143,11 +193,12 @@ def main():
         close_bay = f"ros2 service call {native('/sim/mech/bay/set_open')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "bay-close", f"{close_bay} '{{data: false}}'")
         observed(browser, "/sim/mech/bay/opening", lambda msg: msg["data"] == 0.0)
-        pulse = next(operation["argv"] for operation in mech["operations"] if operation["label"] == "触发镭射灯效")
+        pulse = next(operation["argv"] for operation in effects if operation["label"] == "触发镭射灯效")
         run_command(terminal, "light-effect", shlex.join(pulse))
         observed(browser, "/sim/mech/light/active", lambda msg: msg["data"])
         observed(browser, "/sim/puppy", lambda msg: msg["mech"]["light_active"])
         observed(browser, "/sim/mech/light/active", lambda msg: not msg["data"])
+        check_packs(terminal, browser, mech)
         wakeup = f"ros2 service call {native('/vocal_detect/enable_wakeup')} std_srvs/srv/SetBool"
         assert "success=True" in run_command(terminal, "wakeup", f"{wakeup} '{{data: true}}'")
         run_command(terminal, "voice", f"ros2 topic pub --once {native('/sim/voice')} std_msgs/msg/String '{{data: temperature}}'")

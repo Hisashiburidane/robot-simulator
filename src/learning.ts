@@ -15,14 +15,19 @@ export interface FeedbackBinding {
   view: 'number' | 'switch' | 'color' | 'matrix' | 'image' | 'trajectory' | 'scan' | 'objects' | 'detections' | 'text'
   label: string
   unit: string | null
+  scale?: number
 }
 
-export interface LessonScene {
+export interface LessonSection {
   id: string
   label: string
   device_ids: string[]
   operations: { label: string; argv: string[] }[]
   feedback: FeedbackBinding[]
+}
+
+export interface LessonScene extends LessonSection {
+  sections?: LessonSection[]
 }
 
 // JSON representation of sim.learning.LearningCatalog. The server resolves namespaces.

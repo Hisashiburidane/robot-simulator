@@ -99,7 +99,7 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
   if (raw !== undefined) {
     switch (binding.view) {
       case 'number':
-        value = <output>{compact.format(Number(raw) * (binding.unit === '%' ? 100 : 1))} {binding.unit}</output>
+        value = <output>{compact.format(Number(raw) * (binding.scale ?? (binding.unit === '%' ? 100 : 1)))} {binding.unit}</output>
         break
       case 'switch':
         value = <output>{raw === true ? '亮起' : '熄灭'}</output>
@@ -174,15 +174,23 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
   const [connected, setConnected] = useState(false)
   const [catalog, setCatalog] = useState<LearningCatalog>()
   const [sceneId, setSceneId] = useState('discover')
+  const [sectionId, setSectionId] = useState('super')
   const [command, setCommand] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const input = useRef<React.ComponentRef<typeof Input>>(null)
   const terminal = useRef<HTMLDivElement>(null)
   const activeScene = catalog?.scenes.find((scene) => scene.id === sceneId) ?? catalog?.scenes[0]
-  const topics = visible && simulatorReady ? [...new Set(activeScene?.feedback
+  const activeSection = activeScene?.sections?.find((section) => section.id === sectionId) ?? activeScene?.sections?.[0]
+  const bindings = [...(activeScene?.feedback ?? []), ...(activeSection?.feedback ?? [])]
+  const operations = [...(activeSection?.operations ?? []), ...(activeScene?.operations ?? [])]
+  const deviceIds = [...(activeScene?.device_ids ?? []), ...(activeSection?.device_ids ?? [])]
+  const topics = visible && simulatorReady ? [...new Set(bindings
     .filter((binding) => binding.source === 'virtual').map((binding) => binding.topic))] : []
   const samples = useDeviceFeedback(topics, run)
+  const actionPending = entries.some((entry) => entry.id === activeId && entry.command.trim().split(/\s+/).slice(0, 3).join(' ') === 'ros2 action send_goal')
+  const feedbackCards = bindings.map((binding) => <Feedback key={activeScene?.id + binding.topic + binding.label}
+    binding={binding} sample={samples[binding.topic]} />)
 
   useEffect(() => {
     let disposed = false
@@ -278,7 +286,15 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
     <div className="learning-grid">
       <div className="learning-devices">
         {visible && activeScene?.id === 'mech' && mechPreview}
-        {activeScene?.operations.map(({ label, argv }) => {
+        {activeScene?.sections && <Segmented aria-label="机甲附件类型" value={activeSection?.id} onChange={setSectionId}
+          options={activeScene.sections.map(({ id, label }) => ({ value: id, label }))} />}
+        {activeSection && <div className="learning-mech-feedback">{feedbackCards}</div>}
+        {activeSection?.id === 'super' && <p className="learning-hint">过热后将功率设为 0%，等温度降到 45 °C 或以下，再清除保护并重试。</p>}
+        {activeSection?.id === 'fold' && <div className="ros-inline">
+          <p className="learning-hint">充能时可取消目标，返回待机后再次发起。</p>
+          {actionPending && <Button size="small" onClick={interrupt}>取消目标</Button>}
+        </div>}
+        {operations.map(({ label, argv }) => {
           const text = commandText(argv)
           return <section className="learning-operation" key={label}>
             <strong>{label}</strong>
@@ -289,16 +305,15 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
             </div>
           </section>
         })}
-        {catalog?.devices.filter(({ id }) => activeScene?.device_ids.includes(id)).map(({ id, label, endpoints }) =>
+        {catalog?.devices.filter(({ id }) => deviceIds.includes(id)).map(({ id, label, endpoints }) =>
           <details className="learning-operation" key={id}><summary>{label}接口</summary>
             {endpoints.map((item) => <div className="learning-endpoint" key={item.name}>
-              <code>{item.name}</code><small>{item.ros_type} · {item.operation}{item.unit ? ' · ' + item.unit : ''}</small>
+              <code>{item.node && item.node + ' '}{item.name}</code><small>{item.ros_type} · {item.operation}{item.unit ? ' · ' + item.unit : ''}</small>
             </div>)}
           </details>)}
-        {!simulatorReady && activeScene?.feedback.length ? <small>等待仿真器连接</small> : null}
-        {simulatorReady && paused && activeScene?.feedback.length ? <small>仿真已暂停</small> : null}
-        {activeScene?.feedback.map((binding) => <Feedback key={activeScene.id + binding.topic + binding.label}
-          binding={binding} sample={samples[binding.topic]} />)}
+        {!simulatorReady && bindings.length ? <small>等待仿真器连接</small> : null}
+        {simulatorReady && paused && bindings.length ? <small>仿真已暂停</small> : null}
+        {!activeSection && feedbackCards}
       </div>
       <section className="learning-terminal" aria-label="ROS 2 命令行">
         <div className="learning-terminal-title"><strong>ROS 2 命令行</strong><Button size="small" disabled={!connected || Boolean(activeId)} onClick={() => execute('help')}>查看命令</Button></div>
@@ -317,7 +332,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechPreview 
               event.preventDefault()
               interrupt()
             } }} placeholder="ros2 topic list -t" maxLength={8192} spellCheck={false} />
-          {activeId ? <Button onClick={interrupt}>中断</Button> :
+          {activeId ? <Button onClick={interrupt}>{actionPending ? '取消目标' : '中断'}</Button> :
             <Button type="primary" htmlType="submit" disabled={!connected || !command.trim()}>执行</Button>}
         </form>
       </section>

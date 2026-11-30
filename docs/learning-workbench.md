@@ -23,7 +23,7 @@
 - 设备 id 在一个机器人配置内稳定且唯一，和显示名分开。每个接口有绝对 ROS 名、操作、类型及可选单位。参数另带所属节点名。场景引用设备 id。解析命名空间后才生成操作的 argv。每个反馈视图通过 source、topic、field_path 和 view 绑定实际消息，例如温度绑定 virtual、/sim/temperature、["temperature"] 和 number。前端按绑定渲染实时读数。湿度原始值若取 0.65，百分比视图须明确乘 100 并标为 65%。虚拟服务若尚无原生类型映射，留在高级调试页。
 - 学习页面默认绑定宿主回环地址 127.0.0.1:5175。Vite 将同源 WebSocket /learn 代理到容器网络里的 learning:9190，将 /rosbridge 代理到同一套模拟器的 simulator:9090。常驻适配器读取同一个 simulator:9090。网页通过配置读取 URL。每连接一个前台命令会话，命令 ID 在会话内唯一。对目录查询和中断使用同一连接。
 - 按钮以 argv 定义命令，每个参数独占一项。显示时用可逆的 POSIX 引号规则生成文本。后端以相同规则解析按钮和手写文本，按支持的子命令与选项校验后向子进程传 argv。YAML/JSON 消息参数交给 ROS CLI 解析。不提供系统 shell、管道或命令替换。
-- 输入非法、重复 ID 或前台忙时返回 error，且不启动命令。接受后依次发 started、零到多个带流名的 output、唯一的 exit。长时间订阅可按 Ctrl+C 或“中断”结束。断开时回收该连接的命令进程及订阅。当前动作命令支持 `ros2 action list`。
+- 输入非法、重复 ID 或前台忙时返回 error，且不启动命令。接受后依次发 started、零到多个带流名的 output、唯一的 exit。长时间订阅可按 Ctrl+C 或“中断”结束。网页支持 `ros2 param get/set` 和 `ros2 action send_goal --feedback`。发送折跃目标后，Ctrl+C 或“取消目标”让 Humble CLI 请求取消。断线时也会中断会话进程。
 - 按请求 ID 关联异步输出。预设有界的命令文本、历史与输出缓冲，超量时显示截断提示。相机图片走既有图像通道。CLI 退出码、服务返回值、设备状态分别呈现，发布成功后以读回话题确认效果。
 
 以下是按钮“读取一次温度”对应的请求和首个事件。手写相同文本应产生相同 argv。stdout 的数值取自当前模拟器。
@@ -45,7 +45,7 @@
 | 温湿度 | sim/environment/set_temperature 和 sim/environment/set_humidity 接收 std_msgs/msg/Float64。sim/temperature 发布 sensor_msgs/msg/Temperature，sim/humidity 发布 sensor_msgs/msg/RelativeHumidity | 温度默认 23.5 °C，允许 −60 至 120 °C。湿度默认 0.50，ROS 值 0–1，对应界面 0–100%。越界及非有限输入保留上次有效值。在原生 ROS 图可从读回值确认设备未改变，适配器日志记录虚拟图返回的校验错误。发布的传感器值带仿真时间戳。 |
 | 灯光 | sim/torch 接收 std_msgs/msg/Bool，sim/led/set_color 和 sim/led/color 使用 std_msgs/msg/ColorRGBA | 打开、关闭或设为指定颜色，再从设备读回。RGB 输入是 0–1，设备将其量化为 8 位。灯光不使用透明度，读回 a 固定为 1。 |
 | 点阵与蜂鸣 | sim/matrix/set_columns 和 sim/matrix/columns 使用 std_msgs/msg/UInt8MultiArray。sim/buzzer/beep 和 sim/buzzer/frequency 使用 std_msgs/msg/UInt16 | 点阵接收 16 个列字节，按从左到右排列，最低位点亮顶行。蜂鸣接收 100–4000 Hz，保持 1 秒仿真时间后归零。也可发送 0 立即静音。页面显示点阵和当前频率。 |
-| 机甲附件 | sim/mech/bay/set_open 使用 std_srvs/srv/SetBool，sim/mech/bay/opening 发布 std_msgs/msg/Float64。sim/mech/light/pulse 和 sim/mech/light/active 使用 std_msgs/msg/Bool | 在可变战机特写里观察舱门开合和镭射灯效。舱门从全关到全开用 0.6 秒仿真时间，开度 0–1 在网页显示为百分比。灯效亮 1.2 秒，发送 false 可立即熄灭。暂停冻结状态，重置后舱门关闭、灯效熄灭。 |
+| 机甲附件 | 装卸服务、推进器功率参数和遥测、折跃 Action，以及舱门和装饰灯效。 | 触发推进器过热并恢复，在充能中取消目标后重试。见[机甲附件实验](#机甲附件实验)。 |
 | 语音文字模拟 | vocal_detect/enable_wakeup 使用 std_srvs/srv/SetBool。sim/voice、sim/speech/say 和 sim/speech 使用 std_msgs/msg/String | 启用语音命令后向 sim/voice 注入识别文本，例如 `温度`，读回当前温度的播报文本。也可直接提交播报文本。此课程使用文本输入输出。 |
 | 动作组 | sim/actions/run 和 sim/actions/state 使用 std_msgs/msg/String。sim/actions/list 和 sim/actions/cancel 使用 std_srvs/srv/Trigger | 列出动作，播放内建的挥手或加载的动作文件，从状态话题和 joint_states 读回执行情况。播放完成或取消后，关节回到普通步态控制。 |
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
@@ -57,7 +57,38 @@
 
 点阵采用厂商课程的 16 列布局。蜂鸣器课程用模拟频率反馈表示设备状态，语音课程可练习识别结果分发和播报回读。表中的 `sim/` 话题是工作台教学接口。真机的点阵驱动、声卡和语音固件仍需分别核对。 [PuppyPi ROS 2 传感器课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/29.ROS2_Sensor_Development_Course.html) · [PuppyPi 语音硬件说明](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/12.ROS1_AI_Voice_Interaction_Courses.html)
 
-打开“机甲附件”时，页面会加载可变战机的 3D 特写。舱门和装饰灯效取自模拟器反馈，同一状态也供 3D 场景里的可变战机读取。可先用按钮操作，再改写命令观察反馈。默认命名空间下的示例如下。
+## 机甲附件实验
+
+在「机甲附件」选 Super Pack 或 Fold Booster。3D 使用通用可变战机和简化挂件，由与 ROS 话题同源的状态驱动。两个挂架可独立装卸，`sim/mech/packs` 发布当前组合。按钮显示完整命令，可编辑功率百分比或充能秒数。
+
+### Super Pack 过热与恢复
+
+装上推进器并把 `super_power` 设为 100%。从室温开始，约 3.6 仿真秒达到 75 °C 并触发保护。此时 `super/state` 为 `overheated`，转速下降。将设定功率归零，等温度到 45 °C 或以下，再调用复位和设 40%。可用 `sim/mech/super/power`、`/rpm`、`/temperature` 验证连续遥测，功率值为整数百分比，温度消息带仿真时间。拆卸前需关机、清除故障并等待转速低于 100 rpm。
+
+```sh
+ros2 service call /puppypi/sim/mech/super/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 param set /puppypi/puppypi_sim_adapter super_power 100
+ros2 topic echo --once /puppypi/sim/mech/super/temperature
+ros2 param set /puppypi/puppypi_sim_adapter super_power 0
+# 等温度降至 45 °C 或以下，再执行下面两条。
+ros2 service call /puppypi/sim/mech/super/reset_fault std_srvs/srv/Trigger '{}'
+ros2 param set /puppypi/puppypi_sim_adapter super_power 40
+```
+
+### Fold Booster 取消与重试
+
+装上助推器后发送 Fold 目标。自检需要 0.5 仿真秒，充能时间可设为 2–12 仿真秒。Action 反馈和 `sim/mech/fold/phase`、`sim/mech/fold/progress` 话题来自同一状态。充能时用「取消目标」或 Ctrl+C，原生客户端收到 `CANCELED`，面板回到 `standby`，进度归零。再发一次并等待 `SUCCEEDED`，进度应到 100%。暂停会冻结充能，仍可取消。重置实验会清空挂架，并结束正在运行的目标。
+
+```sh
+ros2 service call /puppypi/sim/mech/fold/set_mounted std_srvs/srv/SetBool '{data: true}'
+ros2 action send_goal /puppypi/sim/mech/fold/run puppypi_lab_interfaces/action/Fold '{charge_seconds: 8.0}' --feedback
+```
+
+Fold 使用当前学习容器启动时生成的原生接口，外部 ROS 2 客户端需要加载同一接口包。状态机和时间推进在 Python 模拟器内。 [Action 定义](../examples/ros_interfaces/puppypi_lab_interfaces/action/Fold.action) · [设备代码](../sim/mech.py)
+
+### 舱门与灯效
+
+舱门在 0.6 仿真秒内从全关到全开，开度话题值为 0–1。装饰灯效亮 1.2 仿真秒，发送 false 可熄灭。重置后舱门关闭、灯效熄灭。
 
 ```sh
 ros2 service call /puppypi/sim/mech/bay/set_open std_srvs/srv/SetBool '{data: true}'
@@ -161,6 +192,6 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build --pull never
 
 ## 验证入口
 
-`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证温湿度、灯光、巡线启停、雷达、相机、颜色识别和长命令中断。报告见 `runs/learning-validation/report.json`。浏览器交互可在首页用按钮和手写命令各完成一次温湿度或灯光练习，再对照命令记录和设备实际读数。
+`docker compose run --build --rm learning-test` 走 Vite 的 HTTP 和两个 WebSocket 路径，用真实 Humble CLI 验证课程。机甲用例覆盖过热、提前复位失败、冷却后复位和重新运行，也验证暂停中取消折跃及再次完成。报告见 `runs/learning-validation/report.json`。浏览器可以用按钮和手写命令对照终端记录与实际读数。
 
 现有基线命令为 `docker compose run --build --rm test`，包含前端构建、虚拟 ROS 图、线协议和路线图检查。原生 SLAM 回归入口为 `docker compose run --build --rm ros2-test`。
