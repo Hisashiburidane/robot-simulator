@@ -132,6 +132,27 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
           <li key={object.id}><code>{object.id}</code> · {object.kind} · {object.color}</li>)}</ul> : <output>当前没有可见目标</output>
         break
       }
+      case 'detections': {
+        if (typeof raw !== 'string' || !raw) {
+          value = <output>等待模型结果</output>
+          break
+        }
+        try {
+          const report = JSON.parse(raw) as {
+            model: string; stamp: { sec: number; nanosec: number }
+            detections: { label: string; score: number }[]
+          }
+          value = <div>
+            <output>{report.model} · 帧 {report.stamp.sec}.{String(report.stamp.nanosec).padStart(9, '0').slice(0, 3)} s</output>
+            {report.detections.length ? <ul className="learning-objects">{report.detections.map((detection, i) =>
+              <li key={i}>{detection.label} · 分数 {compact.format(detection.score)}</li>)}</ul>
+              : <p>该帧没有检测结果</p>}
+          </div>
+        } catch {
+          value = <output>模型结果格式有误</output>
+        }
+        break
+      }
     }
   }
   return <section className="learning-feedback"><div>{binding.label} <code>{binding.topic}</code></div>{value}

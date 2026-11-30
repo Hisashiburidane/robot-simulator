@@ -67,7 +67,7 @@ def virtual_call(socket, service, args):
 
 def check_catalog(catalog):
     assert catalog["version"] == 1
-    expected = {"discover", "environment", "light", "accessories", "voice", "actions", "patrol", "range", "vision"}
+    expected = {"discover", "environment", "light", "accessories", "voice", "actions", "patrol", "range", "vision", "gesture"}
     assert expected <= {scene["id"] for scene in catalog["scenes"]}
     for namespace in ("alpha", "lab/bravo"):
         smaller = DeviceCatalog().catalog("environment", namespace)
@@ -89,7 +89,8 @@ def main():
         virtual_call(browser, "/sim/reset", {})
         for topic in ("/sim/temperature", "/sim/humidity", "/sim/led/color", "/sim/state", "/sim/puppy", "/sim/vision",
                       "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech",
-                      "/sim/actions/state", "/joint_states"):
+                      "/sim/actions/state", "/joint_states", "/sim/speech/heard", "/sim/speech/tts_request",
+                      "/sim/vision/external_result", "/sim/gesture/recognized"):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
@@ -130,6 +131,13 @@ def main():
         run_command(terminal, "voice", f"ros2 topic pub --once {prefix}/sim/voice std_msgs/msg/String '{{data: temperature}}'")
         observed(browser, "/sim/speech", lambda msg: "30.0" in msg["data"])
         assert "30.0" in run_command(terminal, "speech", f"ros2 topic echo --once {prefix}/sim/speech")
+        asr = f"ros2 topic pub --once {prefix}/sim/speech/asr_result std_msgs/msg/String"
+        run_command(terminal, "asr", f"{asr} '{{data: 温度}}'")
+        observed(browser, "/sim/speech/heard", lambda msg: msg["data"] == "温度")
+        # A new direct speech command must reach synthesizers as an event.
+        say = f"ros2 topic pub --once {prefix}/sim/speech/say std_msgs/msg/String"
+        run_command(terminal, "say", f"{say} '{{data: model-adapter-check}}'")
+        observed(browser, "/sim/speech/tts_request", lambda msg: msg["data"] == "model-adapter-check")
 
         file_action = os.environ.get("PUPPYPI_LEARNING_TEST_ACTION")
         expected_action = file_action or "dance"
@@ -179,6 +187,20 @@ def main():
         observed(browser, "/image_raw/compressed", lambda msg: msg["data"].startswith("iVBOR"))
         send(browser, op="unsubscribe", topic="/image_raw/compressed")
         run_command(terminal, "vision-stop", f"{vision} '{{data: false}}'")
+        if os.getenv("PUPPYPI_LEARNING_TEST_DETECTOR") == "1":
+            detection = observed(browser, "/sim/vision/external_result",
+                                 lambda msg: msg["data"] and json.loads(msg["data"])["detections"])
+            report = json.loads(detection["data"])
+            assert report["model"] == "rgb_threshold" and report["detections"][0]["label"] == "red_region", report
+            read_detection = run_command(terminal, "model-result",
+                                         f"ros2 topic echo --once {prefix}/sim/vision/external_result")
+            assert "rgb_threshold" in read_detection, read_detection
+        gesture = f"ros2 service call {prefix}/sim/vision/enable_gesture std_srvs/srv/SetBool"
+        assert "success=True" in run_command(terminal, "gesture-enable", f"{gesture} '{{data: true}}'")
+        run_command(terminal, "gesture", f"ros2 topic pub --once {prefix}/sim/gesture std_msgs/msg/String '{{data: wave}}'")
+        observed(browser, "/sim/gesture/recognized", lambda msg: msg["data"] == "wave")
+        observed(browser, "/sim/actions/state", lambda msg: msg["data"] == "completed: wave")
+        run_command(terminal, "gesture-disable", f"{gesture} '{{data: false}}'")
 
         send(terminal, op="execute", id="echo", command=f"ros2 topic echo {prefix}/sim/humidity")
         wait(terminal, lambda packet: packet["id"] == "echo" and packet["op"] == "output")

@@ -40,7 +40,7 @@ class FeedbackBinding(TypedDict):
     topic: str
     # Path into the received message, e.g. ["temperature"]. Empty means the whole message.
     field_path: list[str]
-    view: Literal["number", "color", "matrix", "image", "trajectory", "scan", "objects", "text"]
+    view: Literal["number", "color", "matrix", "image", "trajectory", "scan", "objects", "detections", "text"]
     label: str
     unit: str | None
 
@@ -153,6 +153,9 @@ class DeviceCatalog:
                            sample=endpoint("/sim/buzzer/frequency", "std_msgs/msg/UInt16", unit="Hz"))
         voice = register("voice", "模拟语音",
                          input=endpoint("/sim/voice", "std_msgs/msg/String", "publish"),
+                         asr=endpoint("/sim/speech/asr_result", "std_msgs/msg/String", "publish"),
+                         heard=endpoint("/sim/speech/heard", "std_msgs/msg/String"),
+                         tts=endpoint("/sim/speech/tts_request", "std_msgs/msg/String"),
                          say=endpoint("/sim/speech/say", "std_msgs/msg/String", "publish"),
                          sample=endpoint("/sim/speech", "std_msgs/msg/String"),
                          wakeup=endpoint("/vocal_detect/enable_wakeup", "std_srvs/srv/SetBool", "call"))
@@ -170,8 +173,16 @@ class DeviceCatalog:
         ultrasonic = register("ultrasonic", "超声波", sample=endpoint("/ultrasonic", "sensor_msgs/msg/Range", unit="m"))
         imu = register("imu", "惯性传感器", sample=endpoint("/imu/data", "sensor_msgs/msg/Imu"))
         camera = register("camera", "相机", image=endpoint("/image_raw/compressed", "sensor_msgs/msg/CompressedImage"),
+                          raw=endpoint("/image_raw", "sensor_msgs/msg/Image"),
                           info=endpoint("/camera_info", "sensor_msgs/msg/CameraInfo"),
                           recognition=endpoint("/sim/vision/enable_color_detection", "std_srvs/srv/SetBool", "call"))
+        model = register("vision_model", "外部视觉模型",
+                         report=endpoint("/sim/vision/model_result", "std_msgs/msg/String", "publish"),
+                         sample=endpoint("/sim/vision/external_result", "std_msgs/msg/String"))
+        gesture = register("gesture", "手势识别",
+                           input=endpoint("/sim/gesture", "std_msgs/msg/String", "publish"),
+                           sample=endpoint("/sim/gesture/recognized", "std_msgs/msg/String"),
+                           toggle=endpoint("/sim/vision/enable_gesture", "std_srvs/srv/SetBool", "call"))
         scenes.extend([
             scene("light", "灯光", ["light"], [
                 write("开灯", light["command"], "{data: true}"), write("关灯", light["command"], "{data: false}"),
@@ -193,7 +204,9 @@ class DeviceCatalog:
                 write("注入识别文本：查询温度", voice["input"], "{data: '温度'}"),
                 write("提交播报文本", voice["say"], "{data: '你好，PuppyPi'}"),
                 read("读回播报文本", voice["sample"]),
-            ], feedback("/sim/speech", "模拟播报文本", "text", "data")),
+                read("读回识别文本", voice["heard"]),
+            ], feedback("/sim/speech/heard", "识别文本", "text", "data"),
+               feedback("/sim/speech", "播报文本", "text", "data")),
             scene("actions", "动作组", ["actions"], [
                 write("列出可运行的动作", actions["list"], "{}"),
                 write("播放挥手，可编辑动作名", actions["start"], "{data: wave}"),
@@ -214,13 +227,22 @@ class DeviceCatalog:
                 read("读取 IMU", imu["sample"]),
             ], feedback("/scan", "激光扫描", "scan"),
                feedback("/ultrasonic", "前方距离", "number", "range", unit="m")),
-            scene("vision", "相机与识别", ["camera", "motion"], [
+            scene("vision", "相机与识别", ["camera", "motion", "vision_model"], [
                 write("加载视觉训练场", motion["training"], "{}"),
                 read("读取相机标定", camera["info"]),
                 write("开启颜色识别", camera["recognition"], "{data: true}"),
                 write("关闭颜色识别", camera["recognition"], "{data: false}"),
+                read("读取外部模型结果", model["sample"]),
             ], feedback("/image_raw/compressed", "相机画面", "image"),
                feedback("/sim/puppy", "当前技能", "text", "skill"),
-               feedback("/sim/vision", "合成场景目标", "objects", "objects")),
+               feedback("/sim/vision", "合成场景目标", "objects", "objects"),
+               feedback("/sim/vision/external_result", "外部模型检测", "detections", "data")),
+            scene("gesture", "手势识别", ["gesture", "camera"], [
+                write("启用挥手响应", gesture["toggle"], "{data: true}"),
+                write("注入已识别的挥手", gesture["input"], "{data: wave}"),
+                read("读回手势标签", gesture["sample"]),
+                write("停用挥手响应", gesture["toggle"], "{data: false}"),
+            ], feedback("/sim/gesture/recognized", "最近识别的手势", "text", "data"),
+               feedback("/sim/actions/state", "动作状态", "text", "data")),
         ])
         return {"version": 1, "profile": profile, "devices": list(devices.values()), "scenes": scenes}

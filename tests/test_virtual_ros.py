@@ -188,6 +188,32 @@ class VirtualRosTests(unittest.TestCase):
         self.bridge.service("/sim/color_threshold", {"color": "red", "min": [0, 0, 0], "max": [1, 1, 1]})
         self.assertFalse(any(item["color"] == "red" for item in self.bridge.puppy.detect()))
 
+    def test_model_reports_preserve_last_valid_result_and_reset(self):
+        self.subscribe("/sim/vision/external_result")
+        report = {"model": "example", "stamp": {"sec": 0, "nanosec": 20_000_000},
+                  "detections": [{"label": "red", "score": 0.8, "bbox": [0.1, 0.2, 0.3, 0.4]}]}
+        self.send(op="publish", topic="/sim/vision/model_result", msg={"data": json.dumps(report)})
+        self.assertEqual(json.loads(self.events[-1]["msg"]["data"]), report)
+        self.send(op="publish", topic="/sim/vision/model_result", msg={"data": '{"detections":[null]}'})
+        self.assertEqual(self.events[-1]["level"], "error")
+        self.assertEqual(json.loads(self.bridge.puppy.external_detection_report), report)
+        self.bridge.service("/sim/reset", {})
+        self.assertEqual(self.bridge.puppy.external_detection_report, "")
+
+    def test_external_asr_and_non_replayed_tts_request(self):
+        self.subscribe("/sim/speech/heard", "/sim/speech/tts_request")
+        self.send(op="publish", topic="/sim/speech/asr_result", msg={"data": "温度"})
+        self.assertEqual(self.events[-2]["msg"]["data"], "温度")
+        self.assertEqual(self.events[-1]["msg"]["data"], "当前温度 23.5 °C")
+        self.tick(20)
+        requests = [event for event in self.events if event.get("topic") == "/sim/speech/tts_request"]
+        self.assertEqual(len(requests), 1)
+        late = self.bridge.attach(lambda raw: self.events.append(json.loads(raw)))
+        self.send(late, op="subscribe", topic="/sim/speech/tts_request")
+        self.bridge.service("/vocal_detect/enable_wakeup", {"data": False})
+        self.send(op="publish", topic="/sim/speech/asr_result", msg={"data": "温度"})
+        self.assertEqual(sum(event.get("topic") == "/sim/speech/tts_request" for event in self.events), 1)
+
     def test_kinematics_and_choreography(self):
         pose = self.bridge.service("/sim/kinematics", {"targets": [{"x": 0.0, "z": -0.18}] * 4})
         self.assertEqual(len(pose["positions"]), 8)

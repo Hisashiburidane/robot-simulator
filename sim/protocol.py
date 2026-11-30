@@ -32,7 +32,8 @@ SKILL_CONTROLS = {
     "/color_tracking/stop", "/sim/skills",
 }
 LATCHED = {"/tf_static", "/sim/state", "/sim/map", "/sim/puppy", "/map", "/sim/localization", "/plan", "/camera_info", "/sim/speech",
-           "/sim/actions/state"}
+           "/sim/actions/state", "/sim/speech/heard", "/sim/vision/external_result", "/sim/gesture/recognized"}
+SPEECH_INPUTS = {"/tts_node/tts_text", "/agent_process/result", "/sim/speech/say", "/sim/voice", "/sim/speech/asr_result"}
 DISCOVERY = (
     "topics", "topic_type", "nodes", "services", "service_type", "action_servers", "action_type",
     "publishers", "subscribers", "get_param", "set_param", "has_param", "delete_param", "get_param_names",
@@ -271,6 +272,7 @@ class Bridge:
         # Validate JSON numbers before changing robot state.
         json.dumps(msg, allow_nan=False)
         peer.advertised.add(topic)
+        synthesis_request = None
         if topic in VELOCITY:
             msg = self.simulator.drive(msg, peer)
             self.take_control("manual")
@@ -282,16 +284,24 @@ class Bridge:
             elif topic == "/sim/actions/run":
                 self.puppy.action_definition(msg.get("data"))
                 self.take_control("pose")
-            self.puppy.publish(topic, msg, peer)
+            synthesis_request = self.puppy.publish(topic, msg, peer)
         elif topic in EXTERNAL:
             self.external_map = peer
             if topic == "/sim/localization":
                 self.external_localization = msg
         self.emit(topic, msg)
-        if topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/voice"):
+        if topic in SPEECH_INPUTS:
             self.emit("/sim/speech", {"data": self.puppy.speech})
+            if topic in ("/sim/voice", "/sim/speech/asr_result"):
+                self.emit("/sim/speech/heard", {"data": self.puppy.heard})
+            if synthesis_request is not None:
+                self.emit("/sim/speech/tts_request", {"data": synthesis_request})
         elif topic == "/sim/actions/run":
             self.emit("/sim/actions/state", {"data": self.puppy.action_status})
+        elif topic == "/sim/gesture":
+            self.emit("/sim/gesture/recognized", {"data": self.puppy.recognized_gesture})
+        elif topic == "/sim/vision/model_result":
+            self.emit("/sim/vision/external_result", {"data": self.puppy.external_detection_report})
 
     def advertisement(self, table, builtins, key, kind, peer, packet):
         label = name(packet.get(key), key)
@@ -445,7 +455,8 @@ class Bridge:
             self.puppy.load_scenario_fixtures(scenario["fixtures"])
         elif service == "/sim/reset":
             self.restore_fixture_snapshot(fixture_snapshot)
-        for topic in ("/sim/state", "/sim/puppy", "/sim/map", "/plan", "/sim/speech"):
+        for topic in ("/sim/state", "/sim/puppy", "/sim/map", "/plan", "/sim/speech", "/sim/speech/heard",
+                      "/sim/vision/external_result", "/sim/gesture/recognized", "/sim/actions/state"):
             self.latest.pop(topic, None)
         self.clear_map()
         self.publish_runtime_status()

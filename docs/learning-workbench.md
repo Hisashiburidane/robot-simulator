@@ -50,6 +50,7 @@
 | 巡线巡航 | 复用训练场与现有 line_follow 技能。用 sim/training/load（std_srvs/srv/Trigger）加载训练场，sim/patrol/enable（std_srvs/srv/SetBool）开始或停止巡线。观察 odom、速度与技能状态 | 显式加载训练场后开始巡线，再停止并验证里程计速度归零。通用设备页无需启动巡航。 |
 | 雷达与测距 | scan、ultrasonic、imu/data，以及已有传感器参数 | 检查消息类型、采样频率和范围，再改变机器人与障碍物间距并读回。 |
 | 相机与识别 | image_raw/compressed、camera_info，用 sim/vision/enable_color_detection（std_srvs/srv/SetBool）控制已有 color_detect 技能，通过虚拟 /sim/vision 的 objects 字段检查结果 | 先订阅图像，再开启颜色或标签识别。显示时间戳、目标列表或空结果，注明数据来自合成场景。首版检测详情标注为虚拟消息。 |
+| 手势识别 | sim/gesture 和 sim/gesture/recognized 使用 std_msgs/msg/String。sim/vision/enable_gesture 使用 std_srvs/srv/SetBool | 启用后发布模型识别出的 `wave`，观察最近手势和挥手动作状态。模型应在手势变化时发布标签。 |
 
 标准温度与湿度消息的 variance 为零表示方差未知。使用上游 Humble 定义作为字段和单位依据。[Temperature](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/Temperature.msg) · [RelativeHumidity](https://github.com/ros2/common_interfaces/blob/humble/sensor_msgs/msg/RelativeHumidity.msg)
 
@@ -60,6 +61,32 @@
 把文件放入仓库的 `action-groups/` 目录。首次运行 `docker compose -f compose.yaml -f compose.dev.yaml up -d learning-web` 会挂载目录，之后重启 `simulator` 服务即可重新读取文件。直接运行 Python 时可用 `uv run python -m sim --action-groups ./action-groups`。文件从本地目录只读加载，场景重置后仍可调用。当前支持扩展名为 `.d6a` 或 `.d6ac` 的八路 PWM SQLite 数据库。读取 `ActionGroup` 表的 `Index`、`Time`（毫秒）和 `Servo1` 至 `Servo8`（500–2500），按帧序号排序并在仿真时间上插值。目录里有不符合此布局的文件时，启动会报告文件名和原因。
 
 在“动作组”点击“列出可运行的动作”，把“播放挥手”的命令中的 `wave` 改为文件名去掉扩展名后的部分。例如 `{data: lesson}` 对应 `lesson.d6ac`。可在 ROS 命令行读取 `joint_states`，也可从 3D 视图观察关节变化。关节方向和角度采用仿真映射，真实舵机零点、坐标模式文件及其他厂商数据库布局仍需独立验证。 [PuppyPi ROS 2 动作编辑课程](https://docs.hiwonder.com/projects/PuppyPi/en/latest/docs/21.ROS2_PC_Software_Action_Editing_Course.html)
+
+## 接入外部视觉和语音
+
+外部视觉节点订阅 `image_raw` 的 `sensor_msgs/msg/Image`（RGB8，使用传感器 QoS），向 `sim/vision/model_result` 发布 `std_msgs/msg/String`。使用图像消息的时间戳，按从左上到右下的顺序填写归一化像素框。空数组表示该帧无目标。以下为消息的 `data` 字符串内容。
+
+```json
+{"model":"my_detector","stamp":{"sec":4,"nanosec":100000000},"detections":[{"label":"block","score":0.92,"bbox":[0.2,0.3,0.6,0.7]}]}
+```
+
+通过校验的结果在 `sim/vision/external_result` 读回，并显示在“相机与识别”场景。它与合成场景目标分别显示。参考节点从实际图像算红色像素区域，分数是区域内红色像素占比。可以在已启动的开发工作台里运行它，默认命名空间如下。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml exec learning bash -lc \
+  'source /opt/ros/humble/setup.bash && python -m examples.ros2_camera_detector --ros-args -r __ns:=/puppypi'
+```
+
+外部 ASR 向 `sim/speech/asr_result` 发布转写文本，`sim/speech/heard` 保留最近的识别结果。启用语音命令后，发送“温度”会触发一次播报请求。直接向 `sim/speech/say` 发文本也会触发该事件。合成器应订阅 `sim/speech/tts_request`，每次请求发表一次，迟到的订阅者从下一条请求开始接收。`sim/speech` 保留播报文本供查看。上述接口都使用 `std_msgs/msg/String`。
+
+在 macOS 上可以从工作台的 WebSocket 接入本机语音工具。转写示例需要手动提供已安装的 `whisper-cli`、本地模型和短 WAV 文件。播报示例使用系统 `say`。
+
+```sh
+uv run python -m examples.local_speech speak
+uv run python -m examples.local_speech transcribe ./query.wav --model ./ggml-base.bin --language zh
+```
+
+第一条命令保持运行时，可以从网页点击“提交播报文本”，或在另一个终端运行转写命令。默认连接 `ws://127.0.0.1:5175/rosbridge`。手势课接收模型输出的标签，模型权重和识别精度由外部节点决定。 [whisper.cpp CLI 参数](https://github.com/ggml-org/whisper.cpp/blob/master/examples/cli/cli.cpp)
 
 ## 验收顺序
 

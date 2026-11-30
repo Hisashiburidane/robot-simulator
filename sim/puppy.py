@@ -6,6 +6,7 @@ from math import acos, atan2, ceil, cos, hypot, pi, radians, sin
 from sim.action_groups import ServoAction, action_name
 from sim.engine import Planar, TICK, clamp, header, number, vector, velocity_axis
 from sim.mapping import ScanMapper
+from sim.model_io import parse_detection_report
 from sim.navigation import Navigator, goal_pose
 from sim.perception import COLORS, Camera, Fixture, fixtures, line_bearing, ultrasonic
 from sim.world import Box, obstacles
@@ -56,6 +57,7 @@ COURSE_TOPICS = {
     "/agent_process/result": STRING,
     "/sim/voice": STRING,
     "/sim/gesture": STRING,
+    "/sim/gesture/recognized": STRING,
     "/sim/torch": "std_msgs/msg/Bool",
     "/goal_pose": "geometry_msgs/msg/PoseStamped",
     "/initialpose": "geometry_msgs/msg/PoseWithCovarianceStamped",
@@ -72,8 +74,13 @@ COURSE_TOPICS = {
     "/sim/puppy": "puppypi_lab/msg/RobotState",
     "/sim/ground_truth": "nav_msgs/msg/Odometry",
     "/sim/vision": "puppypi_lab/msg/Detections",
+    "/sim/vision/model_result": STRING,
+    "/sim/vision/external_result": STRING,
     "/sim/speech": STRING,
     "/sim/speech/say": STRING,
+    "/sim/speech/asr_result": STRING,
+    "/sim/speech/heard": STRING,
+    "/sim/speech/tts_request": STRING,
     "/sim/led/set_color": RGB,
     "/sim/matrix/set_columns": MATRIX,
     "/sim/matrix/columns": MATRIX,
@@ -93,6 +100,7 @@ COURSE_WRITES = {
     "/goal_pose", "/initialpose", "/sim/environment/set_temperature", "/sim/environment/set_humidity",
     "/sim/led/set_color", "/sim/matrix/set_columns", "/sim/buzzer/beep", "/sim/speech/say",
     "/sim/actions/run",
+    "/sim/vision/model_result", "/sim/speech/asr_result",
 }
 COURSE_SERVICES = {
     "/puppy_control/go_home": TRIGGER,
@@ -202,6 +210,7 @@ class PuppyPi:
         self.display = ""
         self.matrix_columns = [0] * 16
         self.speech = ""
+        self.heard = ""
         self.buzzer = {}
         self.buzzer_frequency = 0
         self.buzzer_end_tick = 0
@@ -210,6 +219,8 @@ class PuppyPi:
         self.humidity = 0.5
         self.thresholds = {}
         self.gesture = ""
+        self.recognized_gesture = ""
+        self.external_detection_report = ""
         self.arm_angles = [0.0, 0.06, 1.15, 0.0]
         self.arm_point = {"x": 0.30, "y": 0.0, "z": 0.14}
         self.arm_visible = False
@@ -224,6 +235,8 @@ class PuppyPi:
     def mode_set(self, mode):
         if not isinstance(mode, str) or mode not in MODES:
             raise ValueError("unknown skill")
+        if mode != self.mode:
+            self.gesture = ""
         self.mode = mode
         self.turn = 1
         self.sim.stop(self)
@@ -254,7 +267,7 @@ class PuppyPi:
         return self.gait.copy()
 
     def action_definition(self, value):
-        # TODO(L4-04): Add vision and speech model adapters and verify firmware compatibility.
+        # TODO(L4-04): Verify model and action compatibility against PuppyPi hardware and firmware.
         name = action_name(text(value, "action name", 70))
         if name in self.file_actions and (value != name or name not in self.custom_actions):
             action = self.file_actions[name]
@@ -440,10 +453,16 @@ class PuppyPi:
         self.sim.stop(self)
         self.nav = None
 
-    def speak(self, sentence, voice=False):
+    def speak(self, sentence, *, voice=False, echo_recognition=False):
+        """Update the transcript and return an optional new request to the synthesizer."""
         sentence = text(sentence, "text")
-        self.speech = sentence
-        if not voice or not self.wakeup:
+        if not voice:
+            self.speech = sentence
+            return sentence or None
+        self.heard = sentence
+        if echo_recognition:
+            self.speech = sentence
+        if not self.wakeup:
             return
         for words, action in ((("坐", "sit"), "sit"), (("趴", "lie"), "lie_down"), (("跳舞", "dance"), "dance"), (("站", "stand"), "stand")):
             if any(word in sentence.casefold() for word in words):
@@ -454,6 +473,7 @@ class PuppyPi:
             self.sim.stop()
         elif any(word in sentence for word in ("温度", "temperature")):
             self.speech = f"当前温度 {self.temperature:.1f} °C"
+            return self.speech
         elif any(word in sentence for word in ("巡线", "巡航")):
             self.mode_set("line_follow")
         elif "找球" in sentence:
@@ -473,8 +493,10 @@ class PuppyPi:
             self.gait_set(msg)
         elif topic == "/ros_robot_controller/set_buzzer":
             self.buzzer = msg.copy()
-        elif topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/speech/say", "/sim/voice"):
-            self.speak(msg.get("data"), topic == "/sim/voice")
+        elif topic in ("/tts_node/tts_text", "/agent_process/result", "/sim/speech/say",
+                       "/sim/voice", "/sim/speech/asr_result"):
+            return self.speak(msg.get("data"), voice=topic in ("/sim/voice", "/sim/speech/asr_result"),
+                              echo_recognition=topic == "/sim/voice")
         elif topic == "/sim/led/set_color":
             self.led = [round(255 * bounded(msg.get(channel), 0, 1, channel)) for channel in "rgb"]
         elif topic == "/sim/matrix/set_columns":
@@ -494,6 +516,9 @@ class PuppyPi:
             self.start_action(msg.get("data"))
         elif topic == "/sim/gesture":
             self.gesture = text(msg.get("data"), "gesture", 32)
+            self.recognized_gesture = self.gesture
+        elif topic == "/sim/vision/model_result":
+            self.external_detection_report = parse_detection_report(msg.get("data"))
         elif topic == "/sim/environment/set_temperature":
             self.fixture({"temperature": msg.get("data")})
         elif topic == "/sim/environment/set_humidity":
@@ -651,7 +676,8 @@ class PuppyPi:
             return Planar()
         if self.mode in ("gesture", "segment", "color_detect", "tag_detect", "ar"):
             if self.mode == "gesture" and self.gesture == "wave":
-                self.start_action("wave")
+                if self.action != "wave":
+                    self.start_action("wave")
                 self.gesture = ""
             return Planar()
         if self.mode in ("line_follow", "line_grab"):
@@ -791,6 +817,9 @@ class PuppyPi:
             "/sim/matrix/columns": {"data": self.matrix_columns.copy()},
             "/sim/buzzer/frequency": {"data": self.buzzer_frequency if self.sim.ticks < self.buzzer_end_tick else 0},
             "/sim/speech": {"data": self.speech},
+            "/sim/speech/heard": {"data": self.heard},
+            "/sim/gesture/recognized": {"data": self.recognized_gesture},
+            "/sim/vision/external_result": {"data": self.external_detection_report},
             "/sim/actions/state": {"data": self.action_status},
             "/sim/temperature": {"header": header(stamp, "base_link"), "temperature": self.temperature, "variance": 0.0},
             "/sim/ground_truth": {"header": header(stamp, "world"), "child_frame_id": "base_link",

@@ -68,6 +68,10 @@ class SimulatorAdapter(Node):
                 "/sim/matrix/columns": (UInt8MultiArray, 10),
                 "/sim/buzzer/frequency": (UInt16, 10),
                 "/sim/speech": (String, 10),
+                "/sim/speech/heard": (String, 10),
+                "/sim/speech/tts_request": (String, 10),
+                "/sim/vision/external_result": (String, 10),
+                "/sim/gesture/recognized": (String, 10),
                 "/sim/actions/state": (String, 10),
             })
         self.outputs = {}
@@ -91,6 +95,9 @@ class SimulatorAdapter(Node):
                 ("/sim/buzzer/beep", UInt16),
                 ("/sim/speech/say", String),
                 ("/sim/voice", String),
+                ("/sim/speech/asr_result", String),
+                ("/sim/vision/model_result", String),
+                ("/sim/gesture", String),
                 ("/sim/actions/run", String),
             ):
                 self.create_subscription(kind, self.topic_name(topic), self.topic_relay(topic), 10)
@@ -102,6 +109,8 @@ class SimulatorAdapter(Node):
                                 self.skill_service("line_follow", "需要先加载训练场"))
             self.create_service(SetBool, self.topic_name("/sim/vision/enable_color_detection"),
                                 self.skill_service("color_detect"))
+            self.create_service(SetBool, self.topic_name("/sim/vision/enable_gesture"),
+                                self.skill_service("gesture"))
             self.create_timer(0.2, self.update_camera_subscriptions)
         self.create_subscription(Twist, self.topic_name(cmd_topic), self.command, 10)
         self.create_subscription(OccupancyGrid, self.topic_name("/map"), self.map, latched)
