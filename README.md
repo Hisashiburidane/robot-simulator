@@ -39,9 +39,10 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d learning-web
 - 学习容器启动时会用 colcon 从 `examples/ros_interfaces/` 生成折跃 Action 和配件服务。源码挂载模式下，修改接口定义后重启 `learning` 即可。
 - 改依赖清单、锁文件或 Dockerfile 时，再给启动命令加 `--build`。改 Compose 的环境变量、挂载或端口时，重新运行 `up -d` 应用配置。
 
-如果学习测试的镜像已构建，可以复用正在运行的服务，直接跑当前源码的测试。该用例会重置仿真并运行课程操作。
+如果学习测试的镜像已构建，先用两个 Compose 文件启动工作台，再跑验收。若现有工作台是用单个 `compose.yaml` 创建的，第一条命令会重建相关容器以应用源码挂载，并复用现有镜像。测试会重置仿真并运行课程操作。报告会列出缺少的课程或接口。
 
 ```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build learning-web
 docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps learning-test
 ```
 

@@ -1,12 +1,23 @@
 import shlex
 import unittest
 
+from examples.learning_smoke_test import check_catalog
 from sim.learning import DeviceCatalog
 from sim.learning_terminal import checked_argv
 from sim.ros_names import RosNames, parse_remaps
 
 
 class RosNamesTests(unittest.TestCase):
+    def test_learning_validation_explains_a_stale_catalog(self):
+        catalog = DeviceCatalog().catalog("puppypi", "puppypi")
+        mech = check_catalog(catalog)
+        mech["sections"] = [section for section in mech["sections"] if section["id"] != "rvf"]
+        with self.assertRaisesRegex(AssertionError, r"/learn mech catalog is missing rvf.*up -d --no-build"):
+            check_catalog(catalog)
+        catalog["scenes"].remove(mech)
+        with self.assertRaisesRegex(AssertionError, r"/learn course catalog is missing mech.*up -d --no-build"):
+            check_catalog(catalog)
+
     def test_catalog_uses_native_names_without_moving_virtual_feedback(self):
         rules = parse_remaps('{"/scan":"sensors/scan","/sim/patrol/enable":"/operator/patrol"}')
         catalog = DeviceCatalog().catalog("puppypi", "/lab/demo/", remaps=rules)

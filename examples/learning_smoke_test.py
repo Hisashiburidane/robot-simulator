@@ -11,6 +11,8 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from sim.learning import DeviceCatalog
+from sim.mech import MECH_STATE, MECH_TOPICS
+from sim.mech_devices import ARMOR_JAM, RVF_ENABLE, SPEAKER_CONFIG
 from sim.ros_names import REMAPS_ENV, RosNames, parse_remaps
 
 
@@ -18,6 +20,7 @@ WEB = os.environ.get("PUPPYPI_LEARNING_TEST_HOST", "learning-web:5173")
 ORIGIN = "http://127.0.0.1:" + os.environ.get("PUPPYPI_LEARNING_WEB_PORT", "5175")
 NAMESPACE = os.environ.get("PUPPYPI_LEARNING_NAMESPACE", "puppypi").strip("/")
 native = RosNames(NAMESPACE, parse_remaps(os.getenv(REMAPS_ENV, ""))).resolve
+SOURCE_STACK = "docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build learning-web"
 
 
 def send(socket, **packet):
@@ -66,18 +69,34 @@ def virtual_call(socket, service, args):
     send(socket, op="call_service", service=service, args=args, id=service)
     packet = wait(socket, lambda packet: packet.get("id") == service)
     assert packet["result"], packet
+    return packet["values"]
+
+
+def require_source_features(expected, available, component):
+    missing = sorted(set(expected) - set(available))
+    if missing:
+        raise AssertionError(
+            f"{component} is missing {', '.join(missing)}. "
+            f"It may be running older image-bundled code. Apply the source mounts with: {SOURCE_STACK}"
+        )
 
 
 def check_catalog(catalog):
-    assert catalog["version"] == 1
+    assert catalog["version"] == 1, f"Unsupported /learn catalog version: {catalog['version']}"
     expected = {"discover", "environment", "light", "accessories", "mech", "voice", "actions", "patrol", "range", "vision", "gesture"}
-    assert expected <= {scene["id"] for scene in catalog["scenes"]}
+    scenes = {scene["id"]: scene for scene in catalog["scenes"]}
+    require_source_features(expected, scenes, "/learn course catalog")
+    mech = scenes["mech"]
+    sections = mech.get("sections", [])
+    require_source_features({"super", "fold", "tornado", "armored", "speakers", "rvf", "effects"},
+                            {section["id"] for section in sections}, "/learn mech catalog")
     for namespace in ("alpha", "lab/bravo"):
         smaller = DeviceCatalog().catalog("environment", namespace)
         assert {device["id"] for device in smaller["devices"]} == {"temperature", "humidity"}
         assert all(endpoint["name"].startswith(f"/{namespace}/") for device in smaller["devices"] for endpoint in device["endpoints"])
     ids = {device["id"] for device in catalog["devices"]}
-    assert all(set(scene["device_ids"]) <= ids for scene in catalog["scenes"])
+    assert all(set(scene["device_ids"]) <= ids for scene in [*scenes.values(), *sections])
+    return mech
 
 
 # TODO(L6-08): Run the pack test against the Humble learning stack.
@@ -221,7 +240,23 @@ def main():
             assert '<div id="root">' in page.read().decode()
         send(terminal, op="catalog", id="catalog")
         catalog = wait(terminal, lambda packet: packet["op"] == "catalog")["catalog"]
-        check_catalog(catalog)
+        mech = check_catalog(catalog)
+        virtual_topics = virtual_call(browser, "/rosapi/topics", {})["topics"]
+        require_source_features(MECH_TOPICS, virtual_topics, "/rosbridge simulator topics")
+
+        required = {native(service) for service in ("/sim/patrol/enable", ARMOR_JAM, SPEAKER_CONFIG, RVF_ENABLE)}
+        for attempt in range(6):
+            services = run_command(terminal, f"services-{attempt}", "ros2 service list")
+            missing = required - set(services.splitlines())
+            if not missing:
+                break
+            sleep(0.4)
+        else:
+            raise AssertionError(
+                f"The native adapter is missing services: {', '.join(sorted(missing))}. "
+                "Inspect the learning container logs for interface build or adapter startup errors."
+            )
+
         # Keep the lesson repeatable in a stack that may already have an open browser.
         virtual_call(browser, "/sim/resume", {})
         virtual_call(browser, "/sim/configure", {"layout": "warehouse", "preset": "ideal"})
@@ -230,18 +265,11 @@ def main():
                       "/sim/matrix/columns", "/sim/buzzer/frequency", "/sim/speech",
                       "/sim/actions/state", "/joint_states", "/sim/speech/heard", "/sim/speech/tts_request",
                       "/sim/vision/external_result", "/sim/gesture/recognized",
-                      "/sim/mech/bay/opening", "/sim/mech/light/active", "/sim/mech/state"):
+                      "/sim/mech/bay/opening", "/sim/mech/light/active", MECH_STATE):
             send(browser, op="subscribe", topic=topic, throttle_rate=100)
 
         prefix = ("/" + NAMESPACE) if NAMESPACE else ""
         assert f"{prefix}/puppypi_sim_adapter" in run_command(terminal, "nodes", "ros2 node list")
-        for attempt in range(6):
-            services = run_command(terminal, f"services-{attempt}", "ros2 service list")
-            if native("/sim/patrol/enable") in services.splitlines():
-                break
-            sleep(0.4)
-        else:
-            raise AssertionError(f"native learning service was not discovered: {services!r}")
         topics = run_command(terminal, "topics", "ros2 topic list -t")
         assert f"{native('/sim/humidity')} [sensor_msgs/msg/RelativeHumidity]" in topics, topics
         assert "/clock [rosgraph_msgs/msg/Clock]" in topics.splitlines()
@@ -267,7 +295,6 @@ def main():
         run_command(terminal, "beep", f"ros2 topic pub --once {native('/sim/buzzer/beep')} std_msgs/msg/UInt16 '{{data: 880}}'")
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 880)
         observed(browser, "/sim/buzzer/frequency", lambda msg: msg["data"] == 0)
-        mech = next(scene for scene in catalog["scenes"] if scene["id"] == "mech")
         effects = next(section["operations"] for section in mech["sections"] if section["id"] == "effects")
         open_bay = next(operation["argv"] for operation in effects if operation["label"] == "打开舱门")
         assert native("/sim/mech/bay/set_open") in open_bay, open_bay
