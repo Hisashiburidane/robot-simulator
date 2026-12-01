@@ -143,7 +143,7 @@ a.model-status:hover { color: var(--accent); }
 .learning-scenes .ant-segmented { max-width: 100%; overflow-x: auto; }
 .learning-scenes > span, .learning-grid small { color: var(--text-muted); font-size: 12px; }
 .learning-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; padding: 16px; align-items: start; }
-.learning-devices, .learning-operation, .learning-feedback { display: grid; gap: 8px; min-width: 0; }
+.learning-devices, .learning-operation, .learning-feedback, .learning-command-tools { display: grid; gap: 8px; min-width: 0; }
 .learning-devices > .ant-segmented { max-width: 100%; overflow-x: auto; justify-self: start; }
 .learning-mech-feedback { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .learning-mech-feedback [data-view=scan] { grid-column: 1 / -1; }
@@ -161,7 +161,14 @@ a.model-status:hover { color: var(--accent); }
 .learning-terminal-title { border-bottom: 1px solid var(--border); }
 .learning-prompt { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .learning-prompt textarea { font: 14px/1.5 var(--mono); }
-.learning-prompt-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.learning-prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.learning-sequence { display: grid; gap: 10px; padding: 12px; min-width: 0; background: #11151a; border: 1px solid var(--border); border-radius: 5px; }
+.sequence-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sequence-actions > strong { flex: 1 1 auto; }
+.sequence-steps { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.sequence-steps > li { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 5px; padding: 8px; }
+.sequence-steps textarea { font: 13px/1.5 var(--mono); }
+.learning-sequence-status { color: var(--mint); font-size: 13px; }
 .learning-history { padding: 8px 12px; overflow: auto; scrollbar-gutter: stable; }
 .learning-history > p { margin-top: 7px; color: var(--text-muted); }
 .learning-entry { padding: 4px 0 10px; }

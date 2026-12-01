@@ -100,6 +100,15 @@ test('the same display sample poses the hatch, miniatures and gunpod tracers wit
   assert.equal(tracer.visible, false)
   drawClip('super_salvo', 0.41)
   assert.deepEqual(trail.geometry.drawRange, range)
+  const last = part('display-missile-right-7')
+  const lastTrail = part('display-missile-right-7-trail')
+  drawClip('super_salvo', 0.82)
+  assert.ok(last.visible && lastTrail.visible)
+  drawClip('super_salvo', 0.95)
+  assert.ok(!last.visible && lastTrail.visible)
+  drawClip('super_salvo', 1)
+  assert.equal(Math.abs(hatch.rotation.x), 0)
+  assert.ok(!last.visible && !lastTrail.visible)
 })
 
 test('side light charges before the beam and switches off even mid-clip', t => {
@@ -121,16 +130,23 @@ test('Armored plays four banks independently of the maintenance panels', t => {
   const armored = { mounted: true, left: { opening: 0.4, state: 'jammed' }, right: { opening: 0, state: 'closed' } }
   const display = progress => draw({ armored, display: { clip: 'armored_salvo', progress } })
   const models = ['left', 'right'].flatMap(side => [0, 1].flatMap(row =>
-    [0, 1, 2, 3].map(i => part(`display-armored-${side}-${row}-${i}`))))
+    Array.from({ length: 16 }, (_, i) => part(`display-armored-${side}-${row}-${i}`))))
   display(0.19)
   assert.ok(models.every(model => model.visible))
   const hinge = part('armored-left-panel').rotation.x
   const first = models[0].position.clone()
-  display(0.42)
+  display(0.32)
   assert.ok(models[0].position.x > first.x && models[0].position.y > first.y)
   assert.equal(part('armored-left-panel').rotation.x, hinge)
+  const last = models.at(-1)
+  const lastTrail = part(last.name + '-trail')
+  display(0.83)
+  assert.ok(last.visible && lastTrail.visible)
+  display(0.96)
+  assert.ok(!last.visible && lastTrail.visible)
   display(1)
   assert.ok(models.every(model => !model.visible))
+  assert.equal(lastTrail.visible, false)
 })
 
 test('Super Pack brings its compact, textured pods to the BATTROID shoulder line', t => {

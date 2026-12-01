@@ -6,8 +6,12 @@ import { commandText, type FeedbackBinding, type LearningCatalog, type TerminalE
 import { bridgeUrl, learningSocket, type MechEffects, type Scan } from './protocol'
 import { SpeakerMonitor } from './SpeakerMonitor'
 import { MechPreview } from './MechPreview'
+import { newSequence, SequenceEditor } from './SequenceEditor'
+import { maxCommandLength, maxSequenceSteps, rosRejection, sequenceError, sequenceId, type SavedSequence } from './learningSequence'
 
 type Entry = { id: string; command: string; stdout: string; stderr: string; status: string }
+type Foreground = { id: string; argv: string[]; output: string; rejection: string }
+type SequenceRun = { name: string; steps: SavedSequence['steps']; index: number; timer?: number; stopping: boolean }
 type Point = { x: number; y: number }
 function appendOutput(previous: string, text: string) {
   const next = previous + text
@@ -171,7 +175,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
 }) {
   const socketRef = useRef<WebSocket | null>(null)
   const idSequence = useRef(0)
-  const foreground = useRef<string | null>(null)
+  const foreground = useRef<Foreground | null>(null)
+  const sequence = useRef<SequenceRun | null>(null)
   const [status, setStatus] = useState('正在连接 ROS 2 命令服务')
   const [connected, setConnected] = useState(false)
   const [catalog, setCatalog] = useState<LearningCatalog>()
@@ -180,6 +185,12 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
   const [command, setCommand] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [sequenceRunning, setSequenceRunning] = useState(false)
+  const [sequenceStatus, setSequenceStatus] = useState('')
+  const [sequenceOpen, setSequenceOpen] = useState(false)
+  const [sequenceDraft, setSequenceDraft] = useState(newSequence)
+  const busy = Boolean(activeId || sequenceRunning)
+  const canAppend = sequenceDraft.steps.length < maxSequenceSteps
   const input = useRef<React.ComponentRef<typeof Input.TextArea>>(null)
   const terminal = useRef<HTMLDivElement>(null)
   const activeScene = catalog?.scenes.find((scene) => scene.id === sceneId) ?? catalog?.scenes[0]
@@ -230,19 +241,38 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
               return { ...entry, status: event.reason === 'interrupted' ? '已中断' : `退出码 ${event.code}` }
           }
         }))
-        if ((event.op === 'exit' || event.op === 'error') && event.id === foreground.current) {
-          foreground.current = null
-          setActiveId(null)
+        const current = foreground.current
+        if (!current || event.id !== current.id) return
+        if (event.op === 'started') current.argv = event.argv
+        const batch = sequence.current
+        if (batch && event.op === 'output' && !current.rejection) {
+          current.output = appendOutput(current.output, event.text)
+          current.rejection = rosRejection(current.argv, current.output)
+        }
+        if (event.op !== 'exit' && event.op !== 'error') return
+        foreground.current = null
+        setActiveId(null)
+        if (!batch) return
+        if (batch.stopping || (event.op === 'exit' && event.reason === 'interrupted')) {
+          finishSequence('已中断')
+        } else if (event.op === 'error') {
+          finishSequence(`第 ${batch.index + 1} 步提交失败`)
+        } else if (event.code !== 0 || current.rejection) {
+          finishSequence(`第 ${batch.index + 1} 步失败 · ${current.rejection || `退出码 ${event.code}`}`)
+        } else {
+          batch.index++
+          advanceSequence()
         }
       }
       socket.onclose = () => {
         if (disposed) return
         setConnected(false)
         setStatus('ROS 2 命令服务已断开，正在重连')
-        const id = foreground.current
+        const id = foreground.current?.id
         if (id) setEntries((before) => before.map((entry) => entry.id === id ? { ...entry, status: '连接中断' } : entry))
         foreground.current = null
         setActiveId(null)
+        if (sequence.current) finishSequence('连接中断')
         retry = window.setTimeout(connect, 1200)
       }
     }
@@ -250,6 +280,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
     return () => {
       disposed = true
       window.clearTimeout(retry)
+      window.clearTimeout(sequence.current?.timer)
+      sequence.current = null
       socketRef.current?.close()
     }
   }, [])
@@ -258,17 +290,68 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
     if (terminal.current) terminal.current.scrollTop = terminal.current.scrollHeight
   }, [entries])
 
-  function execute(text: string) {
-    if (!text.trim() || foreground.current || socketRef.current?.readyState !== WebSocket.OPEN) return
+  function submitCommand(text: string) {
+    const socket = socketRef.current
+    if (!text.trim() || foreground.current || socket?.readyState !== WebSocket.OPEN) return false
     const id = 'cmd-' + ++idSequence.current
-    foreground.current = id
+    foreground.current = { id, argv: [], output: '', rejection: '' }
     setActiveId(id)
     setEntries((before) => [...before.slice(-19), { id, command: text, stdout: '', stderr: '', status: '等待执行' }])
-    socketRef.current.send(JSON.stringify({ op: 'execute', id, command: text } satisfies TerminalRequest))
+    socket.send(JSON.stringify({ op: 'execute', id, command: text } satisfies TerminalRequest))
+    return true
+  }
+
+  function execute(text: string) {
+    if (!sequence.current) submitCommand(text)
+  }
+
+  function finishSequence(result: string) {
+    const batch = sequence.current
+    if (!batch) return
+    window.clearTimeout(batch.timer)
+    sequence.current = null
+    setSequenceRunning(false)
+    setSequenceStatus(`${batch.name} · ${result}`)
+  }
+
+  function advanceSequence() {
+    const batch = sequence.current
+    if (!batch) return
+    const step = batch.steps[batch.index]
+    if (!step) {
+      finishSequence('全部完成')
+      return
+    }
+    const progress = `${batch.name} · 第 ${batch.index + 1}/${batch.steps.length} 步`
+    if (step.kind === 'wait') {
+      setSequenceStatus(`${progress} · 等待 ${step.seconds} 秒`)
+      batch.timer = window.setTimeout(() => {
+        batch.index++
+        advanceSequence()
+      }, (step.seconds ?? 0) * 1000)
+    } else {
+      setSequenceStatus(`${progress} · 执行命令`)
+      if (!submitCommand(step.text)) finishSequence(`第 ${batch.index + 1} 步无法提交`)
+    }
+  }
+
+  function runSequence(draft: SavedSequence) {
+    if (sequence.current || foreground.current || socketRef.current?.readyState !== WebSocket.OPEN || sequenceError(draft.steps)) return
+    sequence.current = { name: draft.name.trim() || '未命名组合', steps: draft.steps, index: 0, stopping: false }
+    setSequenceRunning(true)
+    advanceSequence()
+    terminal.current?.scrollIntoView({ block: 'nearest' })
   }
 
   function interrupt() {
-    const id = foreground.current
+    const id = foreground.current?.id
+    if (sequence.current) {
+      if (!id) {
+        finishSequence('已中断')
+        return
+      }
+      sequence.current.stopping = true
+    }
     if (id && socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(JSON.stringify({ op: 'interrupt', id } satisfies TerminalRequest))
     }
@@ -277,6 +360,19 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
   function edit(text: string) {
     setCommand(text)
     input.current?.focus()
+  }
+
+  function appendToSequence(text: string) {
+    if (!text.trim()) return
+    const step = { id: sequenceId(), kind: 'command' as const, text }
+    setSequenceDraft((draft) => draft.steps.length < maxSequenceSteps
+      ? { ...draft, steps: [...draft.steps, step] } : draft)
+    setSequenceOpen(true)
+  }
+
+  function openSequence() {
+    setSequenceOpen(true)
+    window.requestAnimationFrame(() => document.getElementById('learning-sequence')?.scrollIntoView({ block: 'nearest' }))
   }
 
   return <div className="learning-lab">
@@ -290,7 +386,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         {activeScene?.sections && <Segmented aria-label="机甲附件类型" value={activeSection?.id} onChange={setSectionId}
           options={activeScene.sections.map(({ id, label }) => ({ value: id, label }))} />}
         {visible && activeScene?.id === 'mech' && <MechPreview section={activeSection?.id} effects={mechEffects}
-          canCommand={connected && simulatorReady && !activeId && Boolean(mechEffects?.form) && deviceIds.includes('mech_form')}
+          canCommand={connected && simulatorReady && !busy && Boolean(mechEffects?.form) && deviceIds.includes('mech_form')}
           changeForm={form => {
             const operation = activeScene.operations.find(item => item.label === '切换到 ' + form)
             if (!operation) return
@@ -318,8 +414,9 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
             <strong>{label}</strong>
             <code>{text}</code>
             <div className="ros-inline">
-              <Button size="small" disabled={!connected || Boolean(activeId)} onClick={() => { setCommand(text); execute(text) }}>执行</Button>
+              <Button size="small" disabled={!connected || busy} onClick={() => { setCommand(text); execute(text) }}>执行</Button>
               <Button size="small" onClick={() => edit(text)}>编辑命令</Button>
+              <Button size="small" disabled={!canAppend} onClick={() => appendToSequence(text)}>加入组合</Button>
             </div>
           </section>
         })}
@@ -333,38 +430,55 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         {simulatorReady && paused && bindings.length ? <small>仿真已暂停</small> : null}
         {!activeSection && feedbackCards}
       </div>
-      <section className="learning-terminal" aria-label="ROS 2 命令行">
-        <div className="learning-terminal-title"><strong>ROS 2 命令行</strong><Button size="small" disabled={!connected || Boolean(activeId)} onClick={() => execute('help')}>查看命令</Button></div>
-        <div className="learning-history" ref={terminal} tabIndex={0} aria-label="命令执行记录">
-          {!entries.length && <p>执行一个示例，或输入 <code>ros2 topic list -t</code>。</p>}
-          {entries.map((entry) => <div className="learning-entry" key={entry.id}>
-            <div><code>$ {entry.command}</code><Button size="small" type="text" onClick={() => edit(entry.command)}>再次编辑</Button></div>
-            {entry.stdout && <pre aria-label="标准输出">{entry.stdout}</pre>}
-            {entry.stderr && <pre className="learning-stderr" aria-label="标准错误">{entry.stderr}</pre>}
-            <small>{entry.status}</small>
-          </div>)}
-        </div>
-        <form className="learning-prompt" onSubmit={(event) => { event.preventDefault(); execute(command) }}>
-          <Input.TextArea ref={input} aria-label="ROS 2 命令" aria-describedby="command-shortcuts" value={command}
-            rows={4} autoSize={{ minRows: 4, maxRows: 12 }} onChange={(event) => setCommand(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault()
-                if (!event.repeat) execute(command)
-              } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && activeId
-                && event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
-                event.preventDefault()
-                interrupt()
-              }
-            }} placeholder="ros2 topic list -t" maxLength={8192} spellCheck={false} />
-          <div className="learning-prompt-actions">
-            <small id="command-shortcuts">Enter 换行 · ⌘ Enter 或 Ctrl Enter 执行</small>
-            {activeId ? <Button onClick={interrupt}>{actionPending ? '取消目标' : '中断'}</Button> :
-              <Button type="primary" htmlType="submit" disabled={!connected || !command.trim()}>执行</Button>}
+      <div className="learning-command-tools">
+        <section className="learning-terminal" aria-label="ROS 2 命令行">
+          <div className="learning-terminal-title">
+            <strong>ROS 2 命令行</strong>
+            <div className="sequence-actions">
+              <Button size="small" aria-expanded={sequenceOpen} aria-controls="learning-sequence"
+                onClick={openSequence}>自定义指令{sequenceDraft.steps.length ? `（${sequenceDraft.steps.length}）` : ''}</Button>
+              <Button size="small" disabled={!connected || busy} onClick={() => execute('help')}>查看命令</Button>
+            </div>
           </div>
-        </form>
-      </section>
+          <div className="learning-history" ref={terminal} tabIndex={0} aria-label="命令执行记录">
+            {!entries.length && <p>执行一个示例，或输入 <code>ros2 topic list -t</code>。</p>}
+            {entries.map((entry) => <div className="learning-entry" key={entry.id}>
+              <div><code>$ {entry.command}</code><Button size="small" type="text" onClick={() => edit(entry.command)}>再次编辑</Button></div>
+              {entry.stdout && <pre aria-label="标准输出">{entry.stdout}</pre>}
+              {entry.stderr && <pre className="learning-stderr" aria-label="标准错误">{entry.stderr}</pre>}
+              <small>{entry.status}</small>
+            </div>)}
+          </div>
+          <form className="learning-prompt" onSubmit={(event) => { event.preventDefault(); execute(command) }}>
+            <Input.TextArea ref={input} aria-label="ROS 2 命令" aria-describedby="command-shortcuts" value={command}
+              rows={4} autoSize={{ minRows: 4, maxRows: 12 }} onChange={(event) => setCommand(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault()
+                  if (!event.repeat) execute(command)
+                } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && busy
+                  && event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
+                  event.preventDefault()
+                  interrupt()
+                }
+              }} placeholder="ros2 topic list -t" maxLength={maxCommandLength} spellCheck={false} />
+            {sequenceStatus && <output className="learning-sequence-status" role="status">{sequenceStatus}</output>}
+            <div className="learning-prompt-actions">
+              <small id="command-shortcuts">Enter 换行 · ⌘ Enter 或 Ctrl Enter 执行</small>
+              <div className="sequence-actions">
+                <Button size="small" disabled={!canAppend || !command.trim()} onClick={() => appendToSequence(command)}>加入组合</Button>
+                {busy ? <Button onClick={interrupt}>{sequenceRunning ? '停止组合' : actionPending ? '取消目标' : '中断'}</Button> :
+                  <Button type="primary" htmlType="submit" disabled={!connected || !command.trim()}>执行</Button>}
+              </div>
+            </div>
+          </form>
+        </section>
+        <div hidden={!sequenceOpen}>
+          <SequenceEditor draft={sequenceDraft} onChange={setSequenceDraft} onRun={runSequence}
+            onClose={() => setSequenceOpen(false)} canRun={connected && !busy} />
+        </div>
+      </div>
     </div>
   </div>
 }
