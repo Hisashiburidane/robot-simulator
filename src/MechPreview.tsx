@@ -12,6 +12,12 @@ const previewPacks = {
   speakers: { ...base, speakers: { left: { mounted: true, level: 0.6, frequency: 440 }, right: { mounted: true, level: 0, frequency: 0 } } },
   rvf: { ...base, rvf: { mounted: true, extension: 1, yaw: 0.45, state: 'scanning' } },
 } satisfies Record<string, MechEffects>
+const demos = {
+  super: { clip: 'super_salvo', label: '试玩齐射', pose: previewPacks.super },
+  armored: { clip: 'armored_salvo', label: '试玩重装齐射', pose: { ...base, armored: { mounted: true,
+    left: { opening: 0, state: 'closed' }, right: { opening: 0, state: 'closed' } } } },
+  effects: { clip: 'gunpod_burst', label: '试玩机炮', pose: base },
+} as const
 type Pack = keyof typeof previewPacks
 
 function packStatus(effects: MechEffects | undefined, pack: Pack) {
@@ -32,6 +38,7 @@ export function MechPreview({ section, effects, commandId }: { section?: string;
   const [progress, setProgress] = useState(0)
   const [cameraReset, setCameraReset] = useState(0)
   const pack = section && Object.hasOwn(previewPacks, section) ? section as Pack : undefined
+  const sample = section && Object.hasOwn(demos, section) ? demos[section as keyof typeof demos] : undefined
   const playing = Boolean(demo && demo.section === section && demo.commandId === commandId)
   useEffect(() => {
     if (!demo) return
@@ -44,18 +51,17 @@ export function MechPreview({ section, effects, commandId }: { section?: string;
     return () => window.clearInterval(timer)
   }, [demo, playing])
   const previewing = playing || Boolean(previewAt === commandId && pack)
-  const displayed: MechEffects | undefined = playing ? {
-    ...(section === 'super' ? previewPacks.super : base),
-    display: { clip: section === 'super' ? 'super_salvo' : 'pulse_burst', progress },
+  const displayed: MechEffects | undefined = playing && sample ? {
+    ...sample.pose, display: { clip: sample.clip, progress },
   } : previewing && pack ? previewPacks[pack] : effects
   return <section className="learning-mech" aria-label="机甲装配视图">
     <div className="learning-mech-toolbar">
       <span role="status">{playing ? '本地试玩' : previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
       <div>
-        {(section === 'super' || section === 'effects') && <Button size="small" onClick={() => {
+        {sample && section && <Button size="small" onClick={() => {
           setProgress(0)
           setDemo({ section, commandId, started: performance.now() })
-        }}>{section === 'super' ? '试玩齐射' : '试玩脉冲炮'}</Button>}
+        }}>{sample.label}</Button>}
         {(pack || playing) && <Button size="small" aria-pressed={previewing} onClick={() => {
           setDemo(undefined)
           setPreviewAt(previewing ? undefined : commandId)

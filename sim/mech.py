@@ -17,7 +17,10 @@ MECH_BAY_STEPS = round(0.6 / TICK)
 MECH_LIGHT_STEPS = round(1.2 / TICK)
 # The server owns only the display clip and playhead. All artwork lives in Three.js.
 DISPLAY_CLIPS = {f"{MECH}/display/play_super_salvo": "super_salvo",
-                 f"{MECH}/display/play_pulse_burst": "pulse_burst"}
+                 f"{MECH}/display/play_armored_salvo": "armored_salvo",
+                 f"{MECH}/display/play_gunpod_burst": "gunpod_burst",
+                 f"{MECH}/display/play_pulse_burst": "gunpod_burst"}  # Legacy display-service name.
+DISPLAY_PACKS = {"super_salvo": "super", "armored_salvo": "armored"}
 DISPLAY_TICKS = round(3.0 / TICK)
 AMBIENT_C = 25.0
 TRIP_C = 75.0
@@ -127,8 +130,9 @@ class MechAccessories:
 
     def play_display(self, service, ticks):
         clip = DISPLAY_CLIPS[service]
-        if clip == "super_salvo" and not self.mounted["super"]:
-            raise ValueError("mount Super Pack before playing its animation")
+        pack = DISPLAY_PACKS.get(clip)
+        if pack and not self.mounted[pack]:
+            raise ValueError(f"mount {pack.title()} Pack before playing its animation")
         self.display_clip = clip
         self.display_started = ticks
 
@@ -156,7 +160,7 @@ class MechAccessories:
         if not enabled and pack == "rvf" and (self.radar.deployed or self.radar.position):
             raise ValueError("stow the radar before removing the reconnaissance pack")
         self.mounted[pack] = enabled
-        if pack == "super" and not enabled and self.display_clip == "super_salvo":
+        if not enabled and pack == DISPLAY_PACKS.get(self.display_clip):
             self.display_clip = "idle"
         if pack == "fold":
             self.fold_phase = "standby" if enabled else "unmounted"

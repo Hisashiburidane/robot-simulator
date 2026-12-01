@@ -153,18 +153,21 @@ ros2 topic echo --once /puppypi/tf
 
 ### 发射演出与舱门
 
-一分钟试玩：进入「机甲附件 → Super Pack」，点击模型上方的「试玩齐射」。两侧舱盖打开，四枚微型导弹模型依次离舱，随后舱盖收起。「发射演出与舱门」的「试玩脉冲炮」从机首送出三圈紫色光脉冲。本地试玩持续三秒，直接在当前浏览器预览。
+一分钟试玩：进入「机甲附件 → Super Pack」，点击模型上方的「试玩齐射」。两侧舱盖打开，四枚微型导弹模型依次离舱，随后舱盖收起。切到 Armored Pack，点「试玩重装齐射」可见左右四组独立弹舱分批放出十六枚微型导弹。「发射演出与舱门」里的「试玩机炮」从机腹 Gun Pod 打出短促的实体弹曳光。本地试玩持续三秒，直接在当前浏览器预览。
 
-要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放微型导弹齐射」，或在「发射演出与舱门」执行「播放脉冲炮连发」。脉冲炮使用机体自带的显示部件，空机也能播放。两个按钮的原生命令如下。
+要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放微型导弹齐射」，或装上 Armored Pack，执行「播放重装导弹齐射」。这两套配件共用主挂架。空机也能在「发射演出与舱门」执行「播放机炮短点射」。三个动画共用片名与进度反馈。
 
 ```sh
 ros2 service call /puppypi/sim/mech/display/play_super_salvo std_srvs/srv/Trigger '{}'
-ros2 service call /puppypi/sim/mech/display/play_pulse_burst std_srvs/srv/Trigger '{}'
+ros2 service call /puppypi/sim/mech/display/play_armored_salvo std_srvs/srv/Trigger '{}'
+ros2 service call /puppypi/sim/mech/display/play_gunpod_burst std_srvs/srv/Trigger '{}'
 ros2 topic echo --once /puppypi/sim/mech/display/clip
 ros2 topic echo --once /puppypi/sim/mech/display/progress
 ```
 
-模拟器保留最近片名和 0–1 的进度，1 表示播放完毕。重复播放从头开始，选择新片段会替换旧片段。暂停后可单步检查姿态。中途加入的观察者从当前进度开始。拆下 Super Pack 会清除它的演出，重置实验会清空播放状态。
+模拟器保留最近片名和 0–1 的进度，1 表示播放完毕。重复播放从头开始，选择新片段会替换旧片段。暂停后可单步检查姿态。中途加入的观察者从当前进度开始。拆下正在播放齐射的背包会清除它的演出，重置实验会清空播放状态。
+
+Armored 的多舱外观参考 VF-25S 模型。四组与十六枚是工作台的演出编排，检修舱盖仍跟随各自的 ROS 开度。旧的 `play_pulse_burst` 服务兼容播放机炮短点射。 [万代 VF-25S Armored Messiah](https://tamashiiweb.com/item/1097/)
 
 舱门在 0.6 仿真秒内从全关到全开，开度话题值为 0–1。装饰灯效亮 1.2 仿真秒，发送 false 可熄灭。重置后舱门关闭、灯效熄灭。
 

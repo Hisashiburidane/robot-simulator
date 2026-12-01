@@ -186,7 +186,8 @@ class DeviceCatalog:
         packs = register("mech_mount", "附件挂架", sample=telemetry("packs"))
         display = register("mech_display", "模型动画",
                            salvo=endpoint(f"{MECH}/display/play_super_salvo", "std_srvs/srv/Trigger", "call"),
-                           burst=endpoint(f"{MECH}/display/play_pulse_burst", "std_srvs/srv/Trigger", "call"),
+                           armored_salvo=endpoint(f"{MECH}/display/play_armored_salvo", "std_srvs/srv/Trigger", "call"),
+                           burst=endpoint(f"{MECH}/display/play_gunpod_burst", "std_srvs/srv/Trigger", "call"),
                            clip=telemetry("display/clip"), progress=telemetry("display/progress", "0–1"))
         clip_feedback = (feedback(f"{MECH}/display/clip", "最近播放", "text", "data"),
                          feedback(f"{MECH}/display/progress", "动画进度", "number", "data", unit="%", scale=100))
@@ -320,8 +321,9 @@ class DeviceCatalog:
                    feedback(MECH_STATE, "右侧目标", "number", "tornado", "target", "1", unit="rad"),
                    feedback(f"{MECH}/tornado/joint_states", "左侧实测", "number", "position", "0", unit="rad"),
                    feedback(f"{MECH}/tornado/joint_states", "右侧实测", "number", "position", "1", unit="rad")),
-                scene("armored", "Armored Pack", ["mech_armored"], [
+                scene("armored", "Armored Pack", ["mech_armored", "mech_display"], [
                     write("装上 Armored Pack", armored["mount"], "{data: true}"),
+                    write("播放重装导弹齐射", display["armored_salvo"], "{}"),
                     write("打开左舱盖", armored["panels"], "{channel: left, enabled: true}"),
                     write("打开右舱盖", armored["panels"], "{channel: right, enabled: true}"),
                     write("注入左舱盖卡滞", armored["jam"], "{channel: left, enabled: true}"),
@@ -330,7 +332,7 @@ class DeviceCatalog:
                     write("解除左舱盖卡滞", armored["jam"], "{channel: left, enabled: false}"),
                     write("关闭右舱盖", armored["panels"], "{channel: right, enabled: false}"),
                     write("拆下 Armored Pack", armored["mount"], "{data: false}"),
-                ], feedback(ARMOR_DIAGNOSTICS, "左舱盖诊断", "text", "status", "0", "message"),
+                ], *clip_feedback, feedback(ARMOR_DIAGNOSTICS, "左舱盖诊断", "text", "status", "0", "message"),
                    feedback(ARMOR_DIAGNOSTICS, "右舱盖诊断", "text", "status", "1", "message"),
                    feedback(MECH_STATE, "左舱盖开度", "number", "armored", "left", "opening", unit="%", scale=100),
                    feedback(MECH_STATE, "右舱盖开度", "number", "armored", "right", "opening", unit="%", scale=100)),
@@ -362,7 +364,7 @@ class DeviceCatalog:
                    feedback(f"{MECH}/rvf/period", "扫描周期", "number", "data", unit="ms"),
                    feedback(RVF_SCAN, "校准室扫描（最后一帧）", "scan")),
                 scene("effects", "发射演出与舱门", ["mech_bay", "mech_light", "mech_display"], [
-                    write("播放脉冲炮连发", display["burst"], "{}"),
+                    write("播放机炮短点射", display["burst"], "{}"),
                     write("打开舱门", bay["command"], "{data: true}"),
                     write("关闭舱门", bay["command"], "{data: false}"),
                     read("读取舱门开度", bay["sample"]),

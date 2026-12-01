@@ -165,18 +165,25 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
   const pulse = mount(light, 0.038)
   pulse.name = 'accessory-light-pulse'
   ellipse(pulse, color.light, 0.012, 0.48, 0.24, 0, 0, 0.018).castShadow = false
-  for (const x of [0.06, 0.17]) {
-    const halo = surface(pulse, new THREE.TorusGeometry(0.039, 0.004, 8, 24), color.light, x, 0, 0)
-    halo.rotation.y = halfTurn
-    halo.castShadow = false
-  }
-  const pulseRings = [0, 1, 2].map(index => {
-    const ring = surface(light, new THREE.TorusGeometry(0.068, 0.011, 8, 28), pack.charge, 0, 0, 0)
-    ring.name = `display-pulse-ring-${index}`
-    ring.rotation.y = halfTurn
-    ring.castShadow = false
-    return ring
+  const gunpod = mount(fuselage, 0.17, -0.105)
+  block(gunpod, pack.titanium, 0.31, 0.085, 0.097, 0, 0, 0)
+  ellipse(gunpod, color.frame, 0.043, 0.32, 0.22, 0, 0)
+  const tracers = Array.from({ length: 6 }, (_, index) => {
+    const tracer = ellipse(gunpod, pack.warning, 0.013, 0.105, 0, 0, 0, 0.008)
+    tracer.name = `display-gunpod-tracer-${index}`
+    tracer.castShadow = false
+    return tracer
   })
+
+  function displayMiniature(parent: THREE.Group, name: string) {
+    const item = mount(parent)
+    item.name = name
+    ellipse(item, pack.ceramic, 0.021, 0.12, 0, 0, 0)
+    ellipse(item, pack.bronze, 0.023, 0.048, 0.084, 0, 0, 0)
+    const tail = ellipse(item, pack.warning, 0.004, 0.14, -0.125, 0, 0, 0.016)
+    tail.castShadow = false
+    return { item, tail }
+  }
 
   const superPack = mount(fuselage, -0.33, 0.17)
   superPack.name = 'super-pack'
@@ -195,13 +202,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     }
     // Miniatures are attached to the pack throughout this authored display sequence.
     const miniatures = [0, 1].map(index => {
-      const item = mount(pod)
-      item.name = `display-missile-${side < 0 ? 'left' : 'right'}-${index}`
-      ellipse(item, pack.ceramic, 0.021, 0.12, 0, 0, 0)
-      ellipse(item, pack.bronze, 0.023, 0.048, 0.084, 0, 0, 0)
-      const tail = ellipse(item, pack.warning, 0.004, 0.14, -0.125, 0, 0, 0.016)
-      tail.castShadow = false
-      return { item, tail }
+      return displayMiniature(pod, `display-missile-${side < 0 ? 'left' : 'right'}-${index}`)
     })
     ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
     ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
@@ -261,6 +262,19 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const light = block(hinge, color.frame, 0.056, 0.022, 0.047, 0.174, 0.107, -side * 0.087)
     return { hinge, light, side, name: side < 0 ? 'left' : 'right' } as const
   })
+
+  // Separate show-model pods keep the maintenance hinges faithful to their ROS joint readings.
+  const armorBays = [-1, 1].flatMap(side => [0, 1].map(row => {
+    const rack = mount(armored, -0.23 + row * 0.29, 0.16, side * 0.485)
+    block(rack, pack.titanium, 0.255, 0.09, 0.16, 0, -0.015, 0)
+    block(rack, color.frame, 0.233, 0.019, 0.148, 0, 0.038, 0)
+    const cover = mount(rack, 0, 0.055, side * 0.084)
+    block(cover, pack.ceramic, 0.255, 0.023, 0.17, 0, 0.013, -side * 0.085)
+    block(cover, pack.bronze, 0.19, 0.012, 0.035, 0, 0.03, -side * 0.085)
+    const miniatures = Array.from({ length: 4 }, (_, i) =>
+      displayMiniature(rack, `display-armored-${side < 0 ? 'left' : 'right'}-${row}-${i}`))
+    return { side, row, cover, miniatures }
+  }))
 
   const speakerPods = [-1, 1].map((side) => {
     const name = side < 0 ? 'left' : 'right'
@@ -335,15 +349,27 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const beamPhase = effects?.light_progress ?? 0.5
     pulse.scale.set(0.1 + 1.2 * Math.sin(Math.PI * beamPhase), 1, 1)
     const clip = effects?.display
-    const burst = clip?.clip === 'pulse_burst' ? clip.progress : -1
-    pulseRings.forEach((ring, i) => {
-      const frame = (burst - 0.20 * i) / 0.58
-      ring.visible = frame >= 0 && frame < 1
-      if (ring.visible) {
-        ring.position.x = 0.045 + frame * 0.6
-        ring.scale.setScalar(0.15 + Math.sin(frame * Math.PI) * 1.4)
-      }
+    const burst = clip?.clip === 'gunpod_burst' || clip?.clip === 'pulse_burst' ? clip.progress : -1
+    tracers.forEach((tracer, i) => {
+      const frame = (burst - 0.13 * i) / 0.29
+      tracer.visible = frame >= 0 && frame < 1
+      if (tracer.visible) tracer.position.x = 0.42 + frame * 0.72
     })
+    const armorFrame = clip?.clip === 'armored_salvo' && effects?.armored?.mounted ? clip.progress : 0
+    const lift = THREE.MathUtils.smoothstep(armorFrame, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(armorFrame, 0.84, 1))
+    for (const { side, row, cover, miniatures } of armorBays) {
+      cover.rotation.x = side * lift * 1.45
+      miniatures.forEach(({ item, tail }, i) => {
+        const frame = (armorFrame - 0.18 - row * 0.13 - i * 0.061 - (side > 0 ? 0.035 : 0)) / 0.31
+        const u = THREE.MathUtils.clamp(frame, 0, 1)
+        item.visible = lift > 0 && frame < 1
+        item.position.set((i % 2 - 0.5) * 0.11 + 0.72 * u, 0.05 + (0.22 + row * 0.10) * Math.sin(u * halfTurn),
+          side * ((Math.floor(i / 2) - 0.5) * 0.055 + (0.14 + 0.07 * i) * u))
+        item.rotation.z = u * (1 - u) * 1.6
+        item.scale.setScalar(0.64 * (1 - THREE.MathUtils.smoothstep(u, 0.78, 1)))
+        tail.visible = frame > 0
+      })
+    }
     const instant = snap || !receivedState || !effects
     receivedState = Boolean(effects)
     // On a shared mount, finish withdrawing the old pack before seating its replacement.

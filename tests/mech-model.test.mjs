@@ -74,22 +74,39 @@ test('both exhausts follow power, measured RPM, shutdown and the thermal trip', 
   }
 })
 
-test('the same display sample poses the hatch, miniatures and pulse rings without a local clock', t => {
+test('the same display sample poses the hatch, miniatures and gunpod tracers without a local clock', t => {
   const { draw, part } = bench(t)
   const mounted = { mounted: true, power: 0, rpm: 0, state: 'standby' }
   const drawClip = (clip, progress, frames = 1) => draw({ super: mounted, display: { clip, progress } }, frames)
   const hatch = part('display-left-hatch')
   const miniature = part('display-missile-left-0')
-  const ring = part('display-pulse-ring-0')
+  const tracer = part('display-gunpod-tracer-2')
   drawClip('super_salvo', 0.41)
   assert.ok(Math.abs(hatch.rotation.x) > 1 && miniature.visible && miniature.position.y > 0.2)
   const position = miniature.position.clone()
   drawClip('super_salvo', 0.41, 30)
   assert.deepEqual(miniature.position, position)
-  drawClip('pulse_burst', 0.41)
-  assert.ok(ring.visible && ring.position.x > 0.1)
+  drawClip('gunpod_burst', 0.41)
+  assert.ok(tracer.visible && tracer.position.x > 0.42)
   assert.equal(miniature.visible, false)
   assert.equal(Math.abs(hatch.rotation.x), 0)
-  drawClip('pulse_burst', 1)
-  assert.equal(ring.visible, false)
+  drawClip('gunpod_burst', 1)
+  assert.equal(tracer.visible, false)
+})
+
+test('Armored plays four banks independently of the maintenance panels', t => {
+  const { draw, part } = bench(t)
+  const armored = { mounted: true, left: { opening: 0.4, state: 'jammed' }, right: { opening: 0, state: 'closed' } }
+  const display = progress => draw({ armored, display: { clip: 'armored_salvo', progress } })
+  const models = ['left', 'right'].flatMap(side => [0, 1].flatMap(row =>
+    [0, 1, 2, 3].map(i => part(`display-armored-${side}-${row}-${i}`))))
+  display(0.19)
+  assert.ok(models.every(model => model.visible))
+  const hinge = part('armored-left-panel').rotation.x
+  const first = models[0].position.clone()
+  display(0.42)
+  assert.ok(models[0].position.x > first.x && models[0].position.y > first.y)
+  assert.equal(part('armored-left-panel').rotation.x, hinge)
+  display(1)
+  assert.ok(models.every(model => !model.visible))
 })

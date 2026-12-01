@@ -44,7 +44,7 @@ export type MechEffects = {
   bay_opening: number
   light_active: boolean
   light_progress?: number
-  display?: { clip: 'idle' | 'super_salvo' | 'pulse_burst'; progress: number }
+  display?: { clip: 'idle' | 'super_salvo' | 'armored_salvo' | 'gunpod_burst' | 'pulse_burst'; progress: number }
   super?: { mounted: boolean; state: 'unmounted' | 'standby' | 'running' | 'overheated'; power?: number; rpm: number }
   fold?: { mounted: boolean; phase: 'unmounted' | 'standby' | 'checking' | 'charging' | 'complete'; progress: number }
   tornado?: { mounted: boolean; position: [number, number] }

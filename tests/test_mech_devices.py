@@ -36,6 +36,7 @@ class MechDeviceTests(unittest.TestCase):
         return self.samples(MECH_STATE)[-1][device]
 
     def test_display_clips_share_a_playhead_across_observers_pause_step_and_reset(self):
+        self.call("display/play_armored_salvo", success=False)
         self.call("display/play_super_salvo", success=False)
         self.call("super/set_mounted", data=True)
         self.call("display/play_super_salvo")
@@ -53,10 +54,15 @@ class MechDeviceTests(unittest.TestCase):
         self.assertGreater(self.state("display")["progress"], 0.3)
         self.call("super/set_mounted", data=False)
         self.assertEqual(self.state("display")["clip"], "idle")
-        self.call("display/play_pulse_burst")
+        self.call("armored/set_mounted", data=True)
+        self.call("display/play_armored_salvo")
+        self.assertEqual(self.state("display"), {"clip": "armored_salvo", "progress": 0})
+        self.call("armored/set_mounted", data=False)
+        self.assertEqual(self.state("display")["clip"], "idle")
+        self.call("display/play_gunpod_burst")
         self.call("/sim/resume")
         self.tick(160)
-        self.assertEqual(self.state("display"), {"clip": "pulse_burst", "progress": 1.0})
+        self.assertEqual(self.state("display"), {"clip": "gunpod_burst", "progress": 1.0})
         self.call("display/play_pulse_burst")
         self.assertEqual(self.state("display")["progress"], 0)
         self.call("/sim/reset")
