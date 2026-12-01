@@ -7,7 +7,7 @@ change it. ROS topic and service discovery remains the authority on availability
 from typing import Literal, Protocol, TypedDict
 
 from sim.mech import (
-    ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, MECH, MECH_STATE, MECH_TELEMETRY,
+    ADAPTER_NODE, FOLD_ACTION, FOLD_TYPE, FORM_SERVICES, MECH, MECH_STATE, MECH_TELEMETRY,
     NACELLE_SERVICE_TYPE, RESET_SUPER, SUPER_POWER, TORNADO_ANGLES, TORNADO_SYNC,
 )
 from sim.mech_devices import (
@@ -183,6 +183,8 @@ class DeviceCatalog:
             name = f"{MECH}/{path}"
             return endpoint(name, MECH_TELEMETRY[name][0], unit=unit)
 
+        forms = register("mech_form", "变形系统", state=telemetry("form"),
+                         **{form: endpoint(path, "std_srvs/srv/Trigger", "call") for path, form in FORM_SERVICES.items()})
         packs = register("mech_mount", "附件挂架", sample=telemetry("packs"))
         display = register("mech_display", "模型动画",
                            salvo=endpoint(f"{MECH}/display/play_super_salvo", "std_srvs/srv/Trigger", "call"),
@@ -279,7 +281,10 @@ class DeviceCatalog:
                 read("读取当前蜂鸣频率", buzzer["sample"]),
             ], feedback("/sim/matrix/columns", "点阵", "matrix", "data"),
                feedback("/sim/buzzer/frequency", "当前蜂鸣频率（0 表示静音）", "number", "data", unit="Hz")),
-            {**scene("mech", "机甲附件", ["mech_mount"], [read("查询已装附件", packs["sample"])],
+            {**scene("mech", "机甲附件", ["mech_mount", "mech_form"], [read("查询已装附件", packs["sample"]),
+                        *(write(f"切换到 {form}", forms[form], "{}") for form in FORM_SERVICES.values()),
+                        read("读取机体形态", forms["state"])],
+                     feedback(f"{MECH}/form", "机体形态", "text", "data"),
                      feedback(f"{MECH}/packs", "已装附件", "text", "data")),
              "sections": [
                 scene("super", "Super Pack", ["mech_super", "mech_display"], [

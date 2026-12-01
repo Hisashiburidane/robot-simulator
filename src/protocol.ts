@@ -40,7 +40,9 @@ export type NavPath = { header: { frame_id: string }; poses: Pose[] }
 export type Controls = Partial<Settings> & { layout?: SimState['layout']; preset?: 'ideal' | 'noisy' }
 export type ReplayFrame = { state: SimState; scan: Scan; grid?: Grid }
 export type SpeakerReading = { mounted: boolean; level: number; frequency: number }
+export type MechForm = 'FIGHTER' | 'GERWALK' | 'BATTROID'
 export type MechEffects = {
+  form?: MechForm
   bay_opening: number
   light_active: boolean
   light_progress?: number

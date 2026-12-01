@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Vector3 } from 'three'
 import { createMech } from '../src/mechModels.ts'
 
 function bench(t) {
-  const mech = createMech('variable', 'fighter')
+  const mech = createMech('variable', 'FIGHTER')
   t.after(() => mech.dispose())
   return {
     part: name => mech.model.getObjectByName(name),
     draw(effects, frames = 1, snap = false) {
-      for (let i = 0; i < frames; i++) mech.update(1 / 60, 0, 'fighter', effects, snap)
+      for (let i = 0; i < frames; i++) mech.update(1 / 60, 0, 'FIGHTER', effects, snap)
     },
   }
 }
@@ -101,14 +102,14 @@ test('the same display sample poses the hatch, miniatures and gunpod tracers wit
   assert.deepEqual(trail.geometry.drawRange, range)
 })
 
-test('head light charges before the beam and switches off even mid-clip', t => {
+test('side light charges before the beam and switches off even mid-clip', t => {
   const { draw, part } = bench(t)
   const beam = part('accessory-light-pulse')
-  const charge = part('head-beam-charge')
+  const charge = part('side-beam-charge')
   draw({ light_active: true, light_progress: 0.19 })
   assert.ok(charge.visible && !beam.visible)
   draw({ light_active: true, light_progress: 0.55 })
-  assert.ok(beam.visible && beam.scale.x === 1 && beam.parent.name === 'head-beam-projector')
+  assert.ok(beam.visible && beam.scale.x === 1 && beam.parent.name === 'side-beam-projector')
   draw({ light_active: true, light_progress: 0.90 })
   assert.ok(beam.visible && beam.scale.x < 1)
   draw({ light_active: false, light_progress: 0.90 })
@@ -130,4 +131,27 @@ test('Armored plays four banks independently of the maintenance panels', t => {
   assert.equal(part('armored-left-panel').rotation.x, hinge)
   display(1)
   assert.ok(models.every(model => !model.visible))
+})
+
+test('beam clearance, wing sockets and live pack effects survive all three forms', t => {
+  const mech = createMech('variable', 'FIGHTER')
+  t.after(() => mech.dispose())
+  const position = name => mech.model.getObjectByName(name).getWorldPosition(new Vector3())
+  const anchors = []
+  const effects = { tornado: { mounted: true, position: [0.32, -0.22] },
+    rvf: { mounted: true, yaw: 1.4, extension: 1, state: 'scanning' },
+    speakers: { left: { mounted: true, level: 0.7 }, right: { mounted: false, level: 0 } },
+    fold: { mounted: true, progress: 0.6, phase: 'charging' }, light_active: true, light_progress: 0.55 }
+  for (const form of ['FIGHTER', 'GERWALK', 'BATTROID']) {
+    for (let frame = 0; frame < 120; frame++) mech.update(1 / 60, 0, form, effects)
+    assert.ok(position('side-beam-projector').z > 0.21)
+    assert.ok(position('accessory-light-pulse').z > 0.21)
+    assert.equal(mech.model.getObjectByName('tornado-left-nacelle').rotation.z, -0.32)
+    assert.equal(mech.model.getObjectByName('rvf-scan-sector').visible, true)
+    assert.equal(mech.model.getObjectByName('fold-speaker-left').visible, true)
+    assert.equal(mech.model.getObjectByName('fold-booster').visible, true)
+    anchors.push(position('gunpod-cradle'))
+  }
+  assert.ok(anchors[1].distanceTo(anchors[0]) > 0.15)
+  assert.ok(anchors[2].z > anchors[0].z + 0.2)
 })

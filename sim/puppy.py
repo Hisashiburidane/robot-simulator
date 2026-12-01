@@ -8,7 +8,7 @@ from sim.engine import Planar, TICK, clamp, header, number, vector, velocity_axi
 from sim.kinematics import solve_leg_xz
 from sim.mapping import ScanMapper
 from sim.mech import (
-    CANCEL_FOLD, DISPLAY_CLIPS, MECH_LIGHT_STEPS, MECH_SERVICES, MECH_STATE, MECH_TOPICS, MOUNT_SERVICES,
+    CANCEL_FOLD, DISPLAY_CLIPS, FORM_SERVICES, MECH_LIGHT_STEPS, MECH_SERVICES, MECH_STATE, MECH_TOPICS, MOUNT_SERVICES,
     RESET_SUPER, SET_SUPER, START_FOLD, TORNADO_ANGLES, TORNADO_SYNC, MechAccessories,
     telemetry_samples, tornado_transforms,
 )
@@ -586,6 +586,9 @@ class PuppyPi:
             return {"success": True, "message": f"{pack} is {'mounted' if enabled else 'unmounted'}"}
         elif name == RESET_SUPER:
             return {"success": True, "message": self.mech.reset_fault()}
+        elif name in FORM_SERVICES:
+            self.mech.form = FORM_SERVICES[name]
+            return {"success": True, "message": self.mech.form}
         elif name in DISPLAY_CLIPS:
             self.mech.play_display(name, self.sim.ticks)
             return {"success": True, "message": f"playing display clip: {self.mech.display_clip}"}

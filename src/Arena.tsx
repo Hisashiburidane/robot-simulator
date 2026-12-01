@@ -236,9 +236,10 @@ export function Arena(props: Props) {
     orbit.minDistance = closeUp ? 1.2 : 2.4
     orbit.maxDistance = closeUp ? 7 : 35
     orbit.maxPolarAngle = Math.PI * 0.48
+    let framingHeight = 0.36
     function resetCamera() {
       if (closeUp) {
-        orbit.target.set(-0.08, 0.36, 0)
+        orbit.target.set(-0.08, framingHeight, 0)
         const framing = Math.max(1, 1.04 / camera.aspect)
         camera.position.copy(orbit.target).add(new THREE.Vector3(-1.45, 1.42, 1.55).multiplyScalar(framing))
         orbit.update()
@@ -432,6 +433,11 @@ export function Arena(props: Props) {
       const truth = closeUp ? benchPose : state?.truth ?? world.start
       const dt = Math.min(clock.getDelta(), 0.05)
       if (closeUp) {
+        const height = { FIGHTER: 0.36, GERWALK: 0.62, BATTROID: 0.82 }[mechForm]
+        const next = THREE.MathUtils.damp(framingHeight, height, 6, dt)
+        orbit.target.y += next - framingHeight
+        camera.position.y += next - framingHeight
+        framingHeight = next
         const clip = mechEffects?.display
         const salvo = (clip?.clip === 'super_salvo' || clip?.clip === 'armored_salvo') && clip.progress < 1
         const zoom = salvo ? Math.min(0.84, 0.51 * Math.max(1, camera.aspect)) : 1

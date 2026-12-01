@@ -290,6 +290,14 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         {activeScene?.sections && <Segmented aria-label="机甲附件类型" value={activeSection?.id} onChange={setSectionId}
           options={activeScene.sections.map(({ id, label }) => ({ value: id, label }))} />}
         {visible && activeScene?.id === 'mech' && <MechPreview section={activeSection?.id} effects={mechEffects}
+          canCommand={connected && simulatorReady && !activeId && Boolean(mechEffects?.form) && deviceIds.includes('mech_form')}
+          changeForm={form => {
+            const operation = activeScene.operations.find(item => item.label === '切换到 ' + form)
+            if (!operation) return
+            const text = commandText(operation.argv)
+            setCommand(text)
+            execute(text)
+          }}
           commandId={entries.at(-1)?.id ?? ''} />}
         {activeSection && <div className="learning-mech-feedback">{feedbackCards}</div>}
         {activeSection?.id === 'super' && <p className="learning-hint">过热后将功率设为 0%，等温度降到 45 °C 或以下，再清除保护并重试。</p>}

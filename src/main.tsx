@@ -64,7 +64,9 @@ function App() {
   const [cameraReset, setCameraReset] = useState(0)
   const [focusModel, setFocusModel] = useState(0)
   const [model, setModel] = useState<RobotModelId>('puppypi')
-  const [mechForm, setMechForm] = useState<MechForm>('robot')
+  const [localForm, setLocalForm] = useState<MechForm>('FIGHTER')
+  const sharedForm = (sim.mech ?? sim.puppy?.mech)?.form
+  const mechForm = sharedForm ?? localForm
   const filePicker = useRef<HTMLInputElement>(null)
   const [localFile, setLocalFile] = useState<File>()
   const [localYaw, setLocalYaw] = useState(0)
@@ -151,7 +153,7 @@ function App() {
                   event.currentTarget.value = ''
                 }} />
                 <Button size="small" onClick={() => setFocusModel((focus) => focus + 1)}>模型特写</Button>
-                {model === 'variable' && <Segmented aria-label="变形形态" size="small" options={mechForms} value={mechForm} onChange={setMechForm} />}
+                {model === 'variable' && <Segmented aria-label="变形形态" size="small" options={mechForms} value={mechForm} onChange={(form: MechForm) => sharedForm ? call('/sim/mech/form/set_' + form.toLowerCase()) : setLocalForm(form)} />}
                 {model === 'custom' && <Button size="small" onClick={() => setLocalYaw((yaw) => (yaw + Math.PI / 2) % (2 * Math.PI))}>转向 90°</Button>}
               </div>
               <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>

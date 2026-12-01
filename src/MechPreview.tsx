@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import Button from 'antd/es/button'
+import Segmented from 'antd/es/segmented'
+import { mechForms, type MechForm } from './mechModels'
 import { Arena } from './Arena'
 import type { MechEffects } from './protocol'
 
@@ -12,12 +14,22 @@ const previewPacks = {
   speakers: { ...base, speakers: { left: { mounted: true, level: 0.6, frequency: 440 }, right: { mounted: true, level: 0, frequency: 0 } } },
   rvf: { ...base, rvf: { mounted: true, extension: 1, yaw: 0.45, state: 'scanning' } },
 } satisfies Record<string, MechEffects>
-const demos = {
-  super: { clip: 'super_salvo', label: '试玩齐射', pose: previewPacks.super },
-  armored: { clip: 'armored_salvo', label: '试玩重装齐射', pose: { ...base, armored: { mounted: true,
-    left: { opening: 0, state: 'closed' }, right: { opening: 0, state: 'closed' } } } },
-  effects: { clip: 'gunpod_burst', label: '试玩机炮', pose: base },
-} as const
+type Demo = { label: string; frame: (progress: number) => MechEffects }
+const demos: Record<string, Demo> = {
+  super: { label: '试玩齐射', frame: progress => ({ ...previewPacks.super, display: { clip: 'super_salvo', progress } }) },
+  armored: { label: '试玩重装齐射', frame: progress => ({ ...base, armored: { mounted: true,
+    left: { opening: 0, state: 'closed' }, right: { opening: 0, state: 'closed' } }, display: { clip: 'armored_salvo', progress } }) },
+  effects: { label: '试玩机炮', frame: progress => ({ ...base, display: { clip: 'gunpod_burst', progress } }) },
+  fold: { label: '预览充能', frame: progress => ({ ...base, fold: { mounted: true, phase: 'charging', progress } }) },
+  tornado: { label: '预览吊舱转动', frame: progress => ({ ...base, tornado: { mounted: true,
+    position: [0.6 * Math.sin(2 * Math.PI * progress), -0.45 * Math.sin(2 * Math.PI * progress)] } }) },
+  speakers: { label: '预览左右声道', frame: progress => ({ ...base, speakers: {
+    left: { mounted: true, level: Math.max(0, Math.sin(progress * 2 * Math.PI)), frequency: 440 },
+    right: { mounted: true, level: Math.max(0, -Math.sin(progress * 2 * Math.PI)), frequency: 660 } } }) },
+  rvf: { label: '预览雷达扫描', frame: progress => ({ ...base, rvf: { mounted: true,
+    extension: Math.min(1, progress * 4), yaw: Math.max(0, progress - 0.25) * 8,
+    state: progress < 0.25 ? 'deploying' : 'scanning' } }) },
+}
 type Pack = keyof typeof previewPacks
 
 function packStatus(effects: MechEffects | undefined, pack: Pack) {
@@ -31,10 +43,13 @@ function packStatus(effects: MechEffects | undefined, pack: Pack) {
   return effects[pack]?.mounted ? '已装' : '未装'
 }
 
-export function MechPreview({ section, effects, commandId }: { section?: string; effects?: MechEffects; commandId: string }) {
+export function MechPreview({ section, effects, commandId, changeForm, canCommand }: {
+  section?: string; effects?: MechEffects; commandId: string; changeForm: (form: MechForm) => void; canCommand: boolean
+}) {
   // Submitting a command from either entry point returns the bench to live telemetry.
   const [previewAt, setPreviewAt] = useState<string>()
   const [demo, setDemo] = useState<{ section: string; commandId: string; started: number; beam: boolean }>()
+  const [previewForm, setPreviewForm] = useState<MechForm>()
   const [progress, setProgress] = useState(0)
   const [cameraReset, setCameraReset] = useState(0)
   const pack = section && Object.hasOwn(previewPacks, section) ? section as Pack : undefined
@@ -54,20 +69,25 @@ export function MechPreview({ section, effects, commandId }: { section?: string;
   let displayed: MechEffects | undefined = previewing && pack ? previewPacks[pack] : effects
   if (playing && sample) {
     displayed = demo?.beam ? { ...base, light_active: true, light_progress: progress }
-      : { ...sample.pose, display: { clip: sample.clip, progress } }
+      : sample.frame(progress)
   }
   function startDemo(beam: boolean) {
     if (!section) return
+    if (!previewing) setPreviewForm(effects?.form)
     setProgress(0)
     setDemo({ section, commandId, started: performance.now(), beam })
   }
+  const form = (previewing && previewForm) || effects?.form || 'FIGHTER'
   return <section className="learning-mech" aria-label="机甲装配视图">
     <div className="learning-mech-toolbar">
+      <Segmented<MechForm> size="small" aria-label="机体形态" options={mechForms} value={form}
+        disabled={!previewing && !canCommand} onChange={previewing ? setPreviewForm : changeForm} />
       <span role="status">{playing ? '本地试玩' : previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
       <div>
         {sample && <Button size="small" onClick={() => startDemo(false)}>{sample.label}</Button>}
-        {section === 'effects' && <Button size="small" onClick={() => startDemo(true)}>试玩头部重光束</Button>}
+        {section === 'effects' && <Button size="small" onClick={() => startDemo(true)}>试玩侧置光束</Button>}
         {(pack || playing) && <Button size="small" aria-pressed={previewing} onClick={() => {
+          setPreviewForm(effects?.form)
           setDemo(undefined)
           setPreviewAt(previewing ? undefined : commandId)
         }}>
@@ -78,7 +98,7 @@ export function MechPreview({ section, effects, commandId }: { section?: string;
     </div>
     <div className="viewport learning-mech-preview">
       <Arena showScan={false} cameraReset={cameraReset} focusModel={0} closeUp model="variable"
-        mechForm="fighter" localYaw={0} mechEffects={displayed} mechPreview={previewing} />
+        mechForm={form} localYaw={0} mechEffects={displayed} mechPreview={previewing} />
       <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
     </div>
   </section>

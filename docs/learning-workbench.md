@@ -66,6 +66,30 @@
 
 在页面执行命令会自动回到 ROS 实况。收到挂载状态变化后，模型会将配件移入或移出挂架。共用挂架换装时先移出旧件，左右扬声器可以单独装卸。服务拒绝操作时，模型保持设备反馈的装配。系统启用「减少动态效果」时直接显示装卸结果。
 
+### 机体形态与背包命令
+
+装配台沿用《Macross Frontier》的 **FIGHTER、GERWALK、BATTROID** 命名。ROS 实况下点形态按钮，终端会显示实际运行的命令，订阅同一台模拟器的窗口会一起切换。预览或试玩期间可在本地切换造型。重置实验后回到 FIGHTER。三种形态使用同一份设备状态，变形保留挂载、功率和已开始的实验。[Macross Frontier 官方机体页](https://macross.jp/pages/series?title=macrossf)
+
+```sh
+ros2 service call /puppypi/sim/mech/form/set_gerwalk std_srvs/srv/Trigger '{}'
+ros2 service call /puppypi/sim/mech/form/set_battroid std_srvs/srv/Trigger '{}'
+ros2 service call /puppypi/sim/mech/form/set_fighter std_srvs/srv/Trigger '{}'
+ros2 topic echo --once /puppypi/sim/mech/form
+```
+
+FIGHTER 的 Gun Pod 在机腹，变形过程中向右手移动。翼炮、Tornado 吊舱和扬声器跟随机翼，背部挂架与胸部各自转动。形态影响装配台造型，现有 PuppyPi 运动、TF 教学坐标和 RVF 校准室仍采用已有仿真模型。
+
+每套背包都有独立的装卸服务。下面列出挂载后的代表操作。除参数外，接口路径均相对于 `/puppypi/sim/mech/`；每套配装页面都给出完整的可编辑命令。
+
+| 配装 | ROS 操作 | 模型反馈 |
+| --- | --- | --- |
+| Super Pack | 设置适配器参数 `super_power`，或调用 `display/play_super_salvo` | 双喷口按功率变色，四枚模型依次离舱 |
+| Fold Booster | 向 `fold/run` 发送 Fold Action 目标 | 充能指示依进度点亮，取消后熄灭 |
+| Tornado Pack | 调用 `tornado/set_angles` | 两个翼上吊舱随实测角独立或同步转动 |
+| Armored Pack | 调用 `armored/set_open`、`display/play_armored_salvo` | 检修盖开合，独立弹舱分批展开 |
+| Fold Speakers | 调用 `speakers/test_left`、`speakers/test_right` | 对应声道的网罩亮起、鼓出，可开启试听 |
+| RVF‑25 | 依次调用 `rvf/set_deployed`、`rvf/set_scanning` | 雷达罩升起，扫描扇区随读回的方位角转动 |
+
 ### Super Pack 过热与恢复
 
 观察双喷口时，可以先将功率设为 10%，再试 50% 和 100%。焰色随设定功率从橙色经过青蓝变为蓝紫，焰长随实测转速增长。关机或触发过热保护时熄焰，转速表仍会显示转子减速过程。
@@ -155,7 +179,7 @@ ros2 topic echo --once /puppypi/tf
 
 进入「机甲附件 → Super Pack」，点「试玩齐射」看四枚微型导弹依次离舱。Armored Pack 的「试玩重装齐射」会让十六枚模型分批向左右展开。可暂停共享仿真，观察每条弧形尾迹从亮橙色过渡到浅灰，再逐渐消散。
 
-在「发射演出与舱门」点「试玩机炮」，机腹 Gun Pod 和两门翼下机炮会错开打出短曳光。点「试玩头部重光束」，发光镜片先蓄光，随后伸出白色束芯与青色外晕。人形时发射组件位于额前，战机形态收进机首整流罩。翼下机炮和重光束是工作台自定义配装。共享仿真中执行「触发镭射灯效」可播放同一段 1.2 仿真秒的光束演出，「熄灭灯效」可提前结束。
+在「发射演出与舱门」点「试玩机炮」，Gun Pod 和两门翼下机炮会错开打出短曳光。点「试玩侧置光束」，发光镜片先蓄光，随后伸出白色束芯与青色外晕。光束组件固定在机身右下侧的短支架上，三种形态都避开座舱中线。翼下机炮和重光束是工作台自定义配装。共享仿真中执行「触发镭射灯效」可播放同一段 1.2 仿真秒的光束演出，「熄灭灯效」可提前结束。
 
 要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放微型导弹齐射」，或装上 Armored Pack，执行「播放重装导弹齐射」。这两套配件共用主挂架。空机也能在「发射演出与舱门」执行「播放机炮短点射」。三个动画共用片名与进度反馈。
 

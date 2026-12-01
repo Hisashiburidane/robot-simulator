@@ -30,7 +30,10 @@ NACELLE_LIMIT = 0.65
 NACELLE_SPEED = 0.8
 NACELLE_JOINTS = tuple(f"tornado_{side}_pitch" for side in SIDES)
 
+FORM_SERVICES = {f"{MECH}/form/set_{form.lower()}": form for form in ("FIGHTER", "GERWALK", "BATTROID")}
+
 MECH_TELEMETRY = {
+    f"{MECH}/form": ("std_msgs/msg/String", ("form",)),
     f"{MECH}/display/clip": ("std_msgs/msg/String", ("display", "clip")),
     f"{MECH}/display/progress": ("std_msgs/msg/Float64", ("display", "progress")),
     f"{MECH}/packs": ("std_msgs/msg/String", ("packs",)),
@@ -61,6 +64,7 @@ TORNADO_SYNC = f"{MECH}/tornado/set_synchronized"
 TORNADO_ANGLES = f"{MECH}/tornado/set_angles"
 NACELLE_SERVICE_TYPE = "puppypi_lab_interfaces/srv/SetNacelleAngles"
 MECH_SERVICES = {
+    **dict.fromkeys(FORM_SERVICES, "std_srvs/srv/Trigger"),
     **dict.fromkeys(DISPLAY_CLIPS, "std_srvs/srv/Trigger"),
     **dict.fromkeys(MOUNT_SERVICES, SET_BOOL),
     **DEVICE_SERVICES,
@@ -105,6 +109,7 @@ def tornado_transforms(stamp, tornado):
 
 class MechAccessories:
     def __init__(self):
+        self.form = "FIGHTER"
         self.mounted = dict.fromkeys(MOUNT_SERVICES.values(), False)
         self.power = 0
         self.rpm = 0.0
@@ -286,6 +291,7 @@ class MechAccessories:
             tornado_state = "at_target" if self.tornado_position == self.tornado_target else "moving"
         return {
             "header": header(stamp, ""),
+            "form": self.form,
             "display": {"clip": self.display_clip, "progress": min(1.0, (ticks - self.display_started) / DISPLAY_TICKS)
                         if self.display_clip != "idle" else 0.0},
             "packs": " + ".join(pack for pack, installed in self.mounted.items() if installed) or "none",

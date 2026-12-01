@@ -35,6 +35,20 @@ class MechDeviceTests(unittest.TestCase):
     def state(self, device):
         return self.samples(MECH_STATE)[-1][device]
 
+    def test_form_changes_are_shared_without_resetting_the_pack(self):
+        self.send(op="subscribe", topic=f"{MECH}/form")
+        self.call("tornado/set_mounted", data=True)
+        self.call("tornado/set_angles", left=0.3, right=-0.2)
+        self.tick(50)
+        for form in ("GERWALK", "BATTROID", "FIGHTER"):
+            self.call(f"form/set_{form.lower()}")
+            self.assertEqual(self.state("form"), form)
+            self.assertEqual(self.samples(f"{MECH}/form")[-1]["data"], form)
+            self.assertEqual(self.state("tornado")["position"], [0.3, -0.2])
+        self.call("form/set_battroid")
+        self.call("/sim/reset")
+        self.assertEqual(self.state("form"), "FIGHTER")
+
     def test_display_clips_share_a_playhead_across_observers_pause_step_and_reset(self):
         self.call("display/play_armored_salvo", success=False)
         self.call("display/play_super_salvo", success=False)

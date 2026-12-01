@@ -105,6 +105,10 @@ def check_packs(terminal, browser, mech):
     def command(identifier, section, index):
         return run_command(terminal, identifier, shlex.join(sections[section][index]["argv"]))
 
+    for form in ("GERWALK", "BATTROID", "FIGHTER"):
+        operation = next(item for item in mech["operations"] if item["label"] == f"切换到 {form}")
+        assert "success=True" in run_command(terminal, f"form-{form}", shlex.join(operation["argv"]))
+        observed(browser, "/sim/mech/state", lambda msg: msg.get("form") == form)
     assert "success=True" in command("super-mount", "super", 0)
     observed(browser, "/sim/mech/state", lambda msg: msg["super"]["mounted"])
     for name, section, label in (("super_salvo", "super", "播放微型导弹齐射"),

@@ -84,7 +84,7 @@ pnpm dev
 - 先在仓库用理想参数驾驶，再切到有干扰，或单独增加里程计漂移。观察参考地图上的墙体重影，以及仿真真值与里程计轨迹的偏差。
 - 长走廊的平行墙面提供了更难的定位条件。沿走廊轴向匀速移动时，连续的扫描往往相似。
 - 「参考」地图用里程计投影扫描。「SLAM」默认显示内置扫描匹配产生的 `/map`。有外部算法发布地图时，界面会改用外部输出。
-- 场景选择器旁可以切换机器人外观。内置可变战机支持人形、半变形和战机三种形态。RobotExpressive 和毅力号火星车在选中后从网上加载，界面会显示来源。所有外观共享 PuppyPi 的平面运动、碰撞和传感器。[Three.js RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) · [NASA 毅力号模型](https://science.nasa.gov/3d-resources/mars-2020-perseverance-rover/)
+- 场景选择器旁可以切换机器人外观。内置可变战机支持FIGHTER、GERWALK 和 BATTROID 三种形态。RobotExpressive 和毅力号火星车在选中后从网上加载，界面会显示来源。所有外观共享 PuppyPi 的平面运动、碰撞和传感器。[Three.js RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) · [NASA 毅力号模型](https://science.nasa.gov/3d-resources/mars-2020-perseverance-rover/)
 
 ### 导入高精度机甲
 
