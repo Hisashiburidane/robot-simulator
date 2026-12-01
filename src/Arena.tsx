@@ -315,30 +315,33 @@ export function Arena(props: Props) {
     scene.add(body)
 
     const crossfireCount = 42
-    const crossfireData = new Float32Array(crossfireCount * 2 * 3)
-    const crossfireColors = new Float32Array(crossfireCount * 2 * 3)
-    const crossfireGeometry = new THREE.BufferGeometry()
-    const crossfirePositions = new THREE.BufferAttribute(crossfireData, 3)
-    crossfirePositions.setUsage(THREE.DynamicDrawUsage)
-    crossfireGeometry.setAttribute('position', crossfirePositions)
-    crossfireGeometry.setAttribute('color', new THREE.Float32BufferAttribute(crossfireColors, 3))
-    const crossfireMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,
-      opacity: 0.76, depthWrite: false, toneMapped: false })
-    const crossfire = new THREE.LineSegments(crossfireGeometry, crossfireMaterial)
+    const crossfire = new THREE.Group()
     crossfire.name = 'ambient-crossfire'
-    crossfire.frustumCulled = false
     crossfire.visible = false
-    body.add(crossfire)
+    scene.add(camera)
+    camera.add(crossfire)
+    const streakGeometry = new THREE.PlaneGeometry(1, 1)
+    const warmStreak = new THREE.MeshBasicMaterial({ color: 0xff713f, transparent: true, opacity: 0.96,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    const coolStreak = new THREE.MeshBasicMaterial({ color: 0x54d9ff, transparent: true, opacity: 0.96,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    const warmGlow = new THREE.MeshBasicMaterial({ color: 0xff562b, transparent: true, opacity: 0.19,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    const coolGlow = new THREE.MeshBasicMaterial({ color: 0x32aaff, transparent: true, opacity: 0.18,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
     const rounds = Array.from({ length: crossfireCount }, (_, index) => {
       const direction = index % 2 ? -1 : 1
-      const red = index % 3 === 0
-      const color = red ? [1, 0.46, 0.16] : [0.28, 0.78, 1]
-      for (let point = 0; point < 2; point++) crossfireColors.set(color, (index * 2 + point) * 3)
-      return { direction, offset: (index * 0.61803398875) % 1, lane: ((index * 37) % 43) / 42,
-        height: ((index * 19) % 31) / 30, depth: -1.15 - ((index * 13) % 12) * 0.09,
-        speed: 0.16 + (index % 5) * 0.045, length: 0.22 + (index % 4) * 0.09 }
+      const material = index % 3 === 0 ? warmStreak : coolStreak
+      const glowMaterial = index % 3 === 0 ? warmGlow : coolGlow
+      const glow = new THREE.Mesh(streakGeometry, glowMaterial)
+      const streak = new THREE.Mesh(streakGeometry, material)
+      glow.renderOrder = 5
+      streak.renderOrder = 6
+      crossfire.add(glow, streak)
+      return { direction, offset: (index * 0.61803398875) % 1,
+        lane: ((index * 37) % 43) / 42, height: ((index * 19) % 31) / 30,
+        speed: 0.20 + (index % 5) * 0.05, length: 0.085 + (index % 4) * 0.025, glow, streak }
     })
-    crossfireGeometry.getAttribute('color').needsUpdate = true
     let crossfireTime = 0
 
     let selectedModel: RobotModelId = 'puppypi'
@@ -463,15 +466,22 @@ export function Arena(props: Props) {
       crossfire.visible = model === 'variable' && Boolean(showCrossfire)
       if (crossfire.visible) {
         crossfireTime += dt
+        const distance = camera.position.distanceTo(orbit.target) + 4.5
+        const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom
+        const width = height * camera.aspect
+        crossfire.position.set(0, 0, -distance)
         rounds.forEach((round, index) => {
           const progress = (crossfireTime * round.speed + round.offset) % 1
-          const x = -round.direction * 3.5 + round.direction * progress * 7
-          const y = 0.22 + round.height * 2.15
-          const start = index * 6
-          crossfireData.set([x, y, round.depth, x + round.direction * round.length,
-            y + (round.direction > 0 ? 0.075 : -0.075), round.depth], start)
+          const x = -round.direction * width * 0.62 + round.direction * progress * width * 1.24
+          const y = (round.height - 0.5) * height * 1.1
+          const lean = round.direction * 0.11
+          const length = round.length * distance
+          for (const mesh of [round.glow, round.streak]) {
+            mesh.position.set(x, y, 0)
+            mesh.rotation.z = lean
+            mesh.scale.set(length, mesh === round.glow ? distance * 0.018 : distance * 0.0055, 1)
+          }
         })
-        crossfirePositions.needsUpdate = true
       }
       if (closeUp) {
         const height = { FIGHTER: 0.36, GERWALK: 0.62, BATTROID: 0.82 }[mechForm]
@@ -559,7 +569,10 @@ export function Arena(props: Props) {
       heading.dispose()
       gridMaterial?.dispose()
       rayMaterial.dispose()
-      crossfireMaterial.dispose()
+      warmStreak.dispose()
+      coolStreak.dispose()
+      warmGlow.dispose()
+      coolGlow.dispose()
       sun.dispose()
       renderer.dispose()
       renderer.domElement.remove()
