@@ -199,7 +199,6 @@ type Props = {
   puppy?: PuppyState
   mechEffects?: PuppyState['mech']
   mechPreview?: boolean
-  showCrossfire?: boolean
 }
 type ModelStatus = { id: RemoteModelId | 'custom' } & (
   { state: 'loading' | 'loaded' } | { state: 'error'; message: string }
@@ -314,85 +313,6 @@ export function Arena(props: Props) {
     body.add(robot.group)
     scene.add(body)
 
-    const crossfireCount = 44
-    const crossfire = new THREE.Group()
-    crossfire.name = 'ambient-crossfire'
-    crossfire.visible = false
-    scene.add(camera)
-    camera.add(crossfire)
-    const streakGeometry = new THREE.PlaneGeometry(1, 1)
-    const coreMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.94,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
-    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.20,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
-    const coreStreaks = new THREE.InstancedMesh(streakGeometry, coreMaterial, crossfireCount)
-    const glowStreaks = new THREE.InstancedMesh(streakGeometry, glowMaterial, crossfireCount)
-    coreStreaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    glowStreaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    coreStreaks.frustumCulled = false
-    glowStreaks.frustumCulled = false
-    coreStreaks.renderOrder = 6
-    glowStreaks.renderOrder = 5
-    crossfire.add(glowStreaks, coreStreaks)
-    const rounds = Array.from({ length: crossfireCount }, (_, index) => {
-      const direction = index % 2 ? -1 : 1
-      const team = index % 4 === 0 ? 0xff9c58 : index % 4 === 1 ? 0x55dfff : 0xb7eaff
-      const color = new THREE.Color(team)
-      coreStreaks.setColorAt(index, color)
-      glowStreaks.setColorAt(index, color)
-      return { direction, offset: (index * 0.61803398875) % 1,
-        lane: ((index * 37) % 43) / 42, height: ((index * 19) % 31) / 30,
-        speed: 0.17 + (index % 7) * 0.037, length: 0.075 + (index % 5) * 0.018,
-        thickness: 0.0045 + (index % 3) * 0.0018,
-        angle: direction * (0.08 + (index % 4) * 0.045), burst: index >= 36,
-        burstAngle: ((index - 36) % 4) * Math.PI / 2, burstOffset: ((index - 36) % 4) * 0.23 }
-    })
-    coreStreaks.instanceColor!.needsUpdate = true
-    glowStreaks.instanceColor!.needsUpdate = true
-
-    const starData = new Float32Array(144 * 3)
-    const starColors = new Float32Array(144 * 3)
-    for (let index = 0; index < 144; index++) {
-      const seed = index + 1
-      starData.set([((seed * 73) % 199) / 99.5 - 1, ((seed * 137) % 197) / 98.5 - 1, 0], index * 3)
-      const shade = index % 7 === 0 ? 1 : 0.42 + (index % 4) * 0.1
-      starColors.set([shade * 0.62, shade * 0.82, shade], index * 3)
-    }
-    const starGeometry = new THREE.BufferGeometry()
-    starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starData, 3))
-    starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3))
-    const starMaterial = new THREE.PointsMaterial({ size: 1.8, sizeAttenuation: false, vertexColors: true,
-      transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false })
-    const stars = new THREE.Points(starGeometry, starMaterial)
-    stars.renderOrder = 2
-    crossfire.add(stars)
-
-    const burstGeometry = new THREE.CircleGeometry(1, 20)
-    const burstMaterial = new THREE.MeshBasicMaterial({ color: 0xffbd77, transparent: true, opacity: 0.66,
-      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
-    const ringGeometry = new THREE.RingGeometry(0.82, 1, 32)
-    const ringMaterial = new THREE.MeshBasicMaterial({ color: 0x61dfff, transparent: true, opacity: 0.78,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
-    const burstCount = 4
-    const flashes = new THREE.InstancedMesh(burstGeometry, burstMaterial, burstCount)
-    const shockwaves = new THREE.InstancedMesh(ringGeometry, ringMaterial, burstCount)
-    flashes.frustumCulled = false
-    shockwaves.frustumCulled = false
-    flashes.renderOrder = 4
-    shockwaves.renderOrder = 3
-    crossfire.add(shockwaves, flashes)
-    const flareCenters = Array.from({ length: burstCount }, (_, index) => ({
-      x: (index % 2 ? 0.45 : -0.45), y: index < 2 ? 0.28 : -0.32, offset: index * 0.81,
-    }))
-    const burstColors = flareCenters.map((_, index) => new THREE.Color(index % 2 ? 0x65dfff : 0xff9a56))
-    flareCenters.forEach((_, index) => {
-      flashes.setColorAt(index, burstColors[index])
-      shockwaves.setColorAt(index, burstColors[index])
-    })
-    const dummy = new THREE.Object3D()
-    const reusableColor = new THREE.Color()
-    let crossfireTime = 0
-
     let selectedModel: RobotModelId = 'puppypi'
     let selectedFile: File | undefined
     let request: AbortController | undefined
@@ -463,7 +383,7 @@ export function Arena(props: Props) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     renderer.setAnimationLoop(() => {
-      const { state, scan, showScan, showCrossfire, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
+      const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
       if (model !== selectedModel || model === 'custom' && selectedFile !== localFile) selectModel(model, mechForm, localFile)
       const currentLayout = state?.layout ?? 'warehouse'
       if (!closeUp && layout !== currentLayout) {
@@ -512,69 +432,6 @@ export function Arena(props: Props) {
       }
       const truth = closeUp ? benchPose : state?.truth ?? world.start
       const dt = Math.min(clock.getDelta(), 0.05)
-      crossfire.visible = model === 'variable' && Boolean(showCrossfire)
-      if (crossfire.visible) {
-        crossfireTime += dt
-        const distance = camera.position.distanceTo(orbit.target) + 12.5
-        const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom
-        const width = height * camera.aspect
-        crossfire.position.set(0, 0, -distance)
-        rounds.forEach((round, index) => {
-          const progress = (crossfireTime * round.speed + round.offset) % 1
-          let x: number
-          let y: number
-          let length: number
-          let angle = round.angle
-          let thickness = round.thickness
-          if (round.burst) {
-            const center = flareCenters[Math.floor((index - 36) / 4)]
-            const age = (progress + round.burstOffset) % 1
-            const active = age < 0.24
-            const radius = age * 0.24
-            angle = round.burstAngle
-            x = center.x * width + Math.cos(angle) * radius
-            y = center.y * height + Math.sin(angle) * radius
-            length = active ? 0.15 * (1 - age / 0.24) : 0
-            thickness *= active ? 1 : 0
-          } else {
-            x = -round.direction * width * 0.60 + round.direction * progress * width * 1.2
-            y = (round.height - 0.5) * height * 1.12
-            length = round.length
-          }
-          dummy.position.set(x, y, 0.02)
-          dummy.rotation.set(0, 0, angle)
-          dummy.scale.set(length, round.burst ? thickness * 1.9 : thickness, 1)
-          dummy.updateMatrix()
-          coreStreaks.setMatrixAt(index, dummy.matrix)
-          dummy.scale.y = round.burst ? thickness * 5 : thickness * 3.2
-          dummy.updateMatrix()
-          glowStreaks.setMatrixAt(index, dummy.matrix)
-        })
-        coreStreaks.instanceMatrix.needsUpdate = true
-        glowStreaks.instanceMatrix.needsUpdate = true
-        stars.scale.set(width / 2, height / 2, 1)
-        stars.position.set(0, 0, 0.1)
-        flareCenters.forEach((center, index) => {
-          const age = (crossfireTime * 0.31 + center.offset * 0.14) % 1
-          const pulse = Math.max(0, 1 - age / 0.20)
-          const x = center.x * width
-          const y = center.y * height
-          dummy.position.set(x, y, 0.035)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.setScalar(0.04 + age * 0.24)
-          dummy.updateMatrix()
-          shockwaves.setMatrixAt(index, dummy.matrix)
-          shockwaves.setColorAt(index, reusableColor.copy(burstColors[index]).multiplyScalar(pulse))
-          dummy.scale.setScalar(0.075 * pulse)
-          dummy.updateMatrix()
-          flashes.setMatrixAt(index, dummy.matrix)
-          flashes.setColorAt(index, reusableColor.copy(burstColors[index]).multiplyScalar(pulse))
-        })
-        shockwaves.instanceMatrix.needsUpdate = true
-        shockwaves.instanceColor!.needsUpdate = true
-        flashes.instanceMatrix.needsUpdate = true
-        flashes.instanceColor!.needsUpdate = true
-      }
       if (closeUp) {
         const height = { FIGHTER: 0.36, GERWALK: 0.62, BATTROID: 0.82 }[mechForm]
         const next = THREE.MathUtils.damp(framingHeight, height, 6, dt)
@@ -661,11 +518,6 @@ export function Arena(props: Props) {
       heading.dispose()
       gridMaterial?.dispose()
       rayMaterial.dispose()
-      coreMaterial.dispose()
-      glowMaterial.dispose()
-      starMaterial.dispose()
-      burstMaterial.dispose()
-      ringMaterial.dispose()
       sun.dispose()
       renderer.dispose()
       renderer.domElement.remove()
