@@ -169,8 +169,20 @@ def check_tornado(terminal, browser, mech):
         observed(browser, "/sim/mech/state", lambda msg: msg["tornado"]["state"] == "at_target"
                  and msg["tornado"]["position"] == [left, right])
 
+    # Preflight accepts the same syntax without invoking a service or taking a CLI slot.
+    send(terminal, op="validate", id="preflight-mount", command=shlex.join(commands["装上 Tornado Pack"]))
+    assert wait(terminal, lambda packet: packet.get("id") == "preflight-mount")["op"] == "validated"
+    send(terminal, op="validate", id="preflight-invalid", command="ros2 topci list")
+    assert wait(terminal, lambda packet: packet.get("id") == "preflight-invalid")["op"] == "error"
+    observed(browser, MECH_STATE, lambda msg: not msg["tornado"]["mounted"])
     assert "success=True" in run("tornado-mount", "装上 Tornado Pack")
-    assert "success=True" in run("tornado-independent", "左右分别转动")
+    virtual_call(browser, "/sim/pause", {})
+    try:
+        assert "success=True" in run("tornado-independent", "左右分别转动")
+        moving = observed(browser, MECH_STATE, lambda msg: msg["tornado"]["state"] == "moving")
+        assert moving["tornado"]["position"] == [0.0, 0.0]
+    finally:
+        virtual_call(browser, "/sim/resume", {})
     arrival(0.5, -0.35)
     joint_state = run("tornado-read", "读取吊舱关节角")
     assert "tornado_left_pitch" in joint_state and "tornado_right_pitch" in joint_state and "- -0.35" in joint_state, joint_state

@@ -39,18 +39,31 @@ export interface LearningCatalog {
 }
 
 // Scene buttons and the multiline editor submit the same execute request.
+export type CommandRequest = { op: 'execute' | 'validate'; id: string; command: string }
+
 export type TerminalRequest =
   | { op: 'catalog'; id: string }
-  | { op: 'execute'; id: string; command: string }
+  | CommandRequest
   | { op: 'interrupt'; id: string }
 
 // Events retain their command ID even when a previous command finishes late.
 export type TerminalEvent =
   | { op: 'catalog'; id: string; catalog: LearningCatalog }
+  | { op: 'validated'; id: string }
   | { op: 'started'; id: string; argv: string[] }
   | { op: 'output'; id: string; stream: 'stdout' | 'stderr'; text: string }
   | { op: 'exit'; id: string; code: number; reason: 'completed' | 'interrupted' | 'failed' }
   | { op: 'error'; id: string | null; message: string }
+
+export const maxCommandLength = 8192
+const maxTerminalPacket = 16 * 1024
+const encoder = new TextEncoder()
+
+export function commandPacketError(request: CommandRequest) {
+  if (!request.command.trim() || request.command.length > maxCommandLength) return '请输入 8192 字符以内的命令'
+  if (encoder.encode(JSON.stringify(request)).length > maxTerminalPacket) return '编码后的命令超过 16 KiB，请缩短内容'
+  return ''
+}
 
 export function commandText(argv: string[]) {
   return argv.map((arg) => /^[A-Za-z0-9_./-]+$/.test(arg)

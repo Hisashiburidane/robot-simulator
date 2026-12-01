@@ -1,17 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import Button from 'antd/es/button'
 import Input from 'antd/es/input'
 import Segmented from 'antd/es/segmented'
-import { commandText, type FeedbackBinding, type LearningCatalog, type TerminalEvent, type TerminalRequest } from './learning'
+import { commandPacketError, commandText, maxCommandLength, type CommandRequest, type FeedbackBinding,
+  type LearningCatalog, type TerminalEvent, type TerminalRequest } from './learning'
 import { bridgeUrl, learningSocket, type MechEffects, type Scan } from './protocol'
 import { SpeakerMonitor } from './SpeakerMonitor'
 import { MechPreview } from './MechPreview'
 import { newSequence, SequenceEditor } from './SequenceEditor'
-import { maxCommandLength, maxSequenceSteps, rosRejection, sequenceError, sequenceId, type SavedSequence } from './learningSequence'
+import { conditionReading, maxSequenceSteps, rosRejection, sequenceError, sequenceId,
+  type ConditionStep, type SavedSequence } from './learningSequence'
 
 type Entry = { id: string; command: string; stdout: string; stderr: string; status: string }
 type Foreground = { id: string; argv: string[]; output: string; rejection: string }
-type SequenceRun = { name: string; steps: SavedSequence['steps']; index: number; timer?: number; stopping: boolean }
+type SequenceRun = {
+  name: string
+  steps: SavedSequence['steps']
+  run?: number
+  index: number
+  timer?: number
+  validationId?: string
+  conditionSocket?: WebSocket
+  stopping?: string
+}
 type Point = { x: number; y: number }
 function appendOutput(previous: string, text: string) {
   const next = previous + text
@@ -170,8 +181,9 @@ function Feedback({ binding, sample }: { binding: FeedbackBinding; sample: unkno
   </section>
 }
 
-export function LearningLab({ run, paused, simulatorReady, visible, mechEffects }: {
+export function LearningLab({ run, paused, simulatorReady, visible, mechEffects, stopSequenceRef }: {
   run?: number; paused?: boolean; simulatorReady: boolean; visible: boolean; mechEffects?: MechEffects
+  stopSequenceRef: Ref<(reason: string) => void>
 }) {
   const socketRef = useRef<WebSocket | null>(null)
   const idSequence = useRef(0)
@@ -205,6 +217,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
   const feedbackCards = bindings.map((binding) => <Feedback key={activeScene?.id + binding.topic + binding.label}
     binding={binding} sample={samples[binding.topic]} />)
 
+  useImperativeHandle(stopSequenceRef, () => stopSequence)
+
   useEffect(() => {
     let disposed = false
     let retry: number | undefined
@@ -228,6 +242,19 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
           setStatus(event.message)
           return
         }
+        const batch = sequence.current
+        if (batch?.validationId && event.id === batch.validationId) {
+          if (event.op === 'validated') {
+            window.clearTimeout(batch.timer)
+            batch.validationId = undefined
+            batch.index++
+            validateNext()
+          } else if (event.op === 'error') {
+            finishSequence(`第 ${batch.index + 1} 步校验失败 · ${event.message}`)
+          }
+          return
+        }
+        if (event.op === 'validated') return
         setEntries((before) => before.map((entry) => {
           if (event.id !== entry.id) return entry
           switch (event.op) {
@@ -244,7 +271,6 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         const current = foreground.current
         if (!current || event.id !== current.id) return
         if (event.op === 'started') current.argv = event.argv
-        const batch = sequence.current
         if (batch && event.op === 'output' && !current.rejection) {
           current.output = appendOutput(current.output, event.text)
           current.rejection = rosRejection(current.argv, current.output)
@@ -254,7 +280,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         setActiveId(null)
         if (!batch) return
         if (batch.stopping || (event.op === 'exit' && event.reason === 'interrupted')) {
-          finishSequence('已中断')
+          finishSequence(batch.stopping ?? '已中断')
         } else if (event.op === 'error') {
           finishSequence(`第 ${batch.index + 1} 步提交失败`)
         } else if (event.code !== 0 || current.rejection) {
@@ -272,7 +298,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         if (id) setEntries((before) => before.map((entry) => entry.id === id ? { ...entry, status: '连接中断' } : entry))
         foreground.current = null
         setActiveId(null)
-        if (sequence.current) finishSequence('连接中断')
+        if (sequence.current) finishSequence(sequence.current.stopping ?? '命令服务连接中断')
         retry = window.setTimeout(connect, 1200)
       }
     }
@@ -280,8 +306,10 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
     return () => {
       disposed = true
       window.clearTimeout(retry)
-      window.clearTimeout(sequence.current?.timer)
+      const batch = sequence.current
       sequence.current = null
+      window.clearTimeout(batch?.timer)
+      batch?.conditionSocket?.close()
       socketRef.current?.close()
     }
   }, [])
@@ -294,10 +322,16 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
     const socket = socketRef.current
     if (!text.trim() || foreground.current || socket?.readyState !== WebSocket.OPEN) return false
     const id = 'cmd-' + ++idSequence.current
+    const request: CommandRequest = { op: 'execute', id, command: text }
+    const error = commandPacketError(request)
+    if (error) {
+      setEntries((before) => [...before.slice(-19), { id, command: text, stdout: '', stderr: error, status: '提交失败' }])
+      return false
+    }
     foreground.current = { id, argv: [], output: '', rejection: '' }
     setActiveId(id)
     setEntries((before) => [...before.slice(-19), { id, command: text, stdout: '', stderr: '', status: '等待执行' }])
-    socket.send(JSON.stringify({ op: 'execute', id, command: text } satisfies TerminalRequest))
+    socket.send(JSON.stringify(request))
     return true
   }
 
@@ -308,10 +342,86 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
   function finishSequence(result: string) {
     const batch = sequence.current
     if (!batch) return
-    window.clearTimeout(batch.timer)
     sequence.current = null
+    window.clearTimeout(batch.timer)
+    batch.conditionSocket?.close()
     setSequenceRunning(false)
     setSequenceStatus(`${batch.name} · ${result}`)
+  }
+
+  function validateNext() {
+    const batch = sequence.current
+    const socket = socketRef.current
+    if (!batch || socket?.readyState !== WebSocket.OPEN) {
+      finishSequence('命令服务连接中断')
+      return
+    }
+    const next = batch.steps.findIndex((step, index) => index >= batch.index && step.kind === 'command')
+    if (next < 0) {
+      batch.index = 0
+      advanceSequence()
+      return
+    }
+    const step = batch.steps[next]
+    if (step.kind !== 'command') return
+    batch.index = next
+    const id = 'validate-' + ++idSequence.current
+    batch.validationId = id
+    setSequenceStatus(`${batch.name} · 正在检查第 ${next + 1}/${batch.steps.length} 步`)
+    batch.timer = window.setTimeout(() => finishSequence(`第 ${next + 1} 步校验超时`), 5000)
+    socket.send(JSON.stringify({ op: 'validate', id, command: step.text } satisfies TerminalRequest))
+  }
+
+  function waitForCondition(batch: SequenceRun, step: ConditionStep, progress: string) {
+    const socket = new WebSocket(bridgeUrl)
+    const topic = step.topic.trim()
+    const target = `${step.field.trim()} ${{ eq: '=', gte: '≥', lte: '≤' }[step.operator]} ${step.expected.trim()}`
+    const waiting = `${progress} · 等待 ${topic} 的 ${target}`
+    const isCurrent = () => sequence.current === batch && batch.conditionSocket === socket
+    let runVerified = false
+    let lastReading = '未收到话题消息'
+    batch.conditionSocket = socket
+    setSequenceStatus(waiting)
+    batch.timer = window.setTimeout(() => {
+      if (isCurrent()) finishSequence(`第 ${batch.index + 1} 步等待超时 · ${lastReading}`)
+    }, (step.seconds ?? 0) * 1000)
+    socket.onopen = () => {
+      if (!isCurrent()) return
+      socket.send(JSON.stringify({ op: 'subscribe', topic: '/sim/state' }))
+      if (topic !== '/sim/state') socket.send(JSON.stringify({ op: 'subscribe', topic }))
+    }
+    socket.onmessage = ({ data }) => {
+      if (!isCurrent()) return
+      const packet = JSON.parse(data)
+      if (packet.level === 'error') {
+        finishSequence(`第 ${batch.index + 1} 步订阅失败 · ${packet.msg}`)
+        return
+      }
+      if (packet.op !== 'publish') return
+      if (packet.topic === '/sim/state') {
+        if (batch.run !== undefined && packet.msg.run !== batch.run) {
+          stopSequence('实验已重置')
+          return
+        }
+        runVerified = true
+      }
+      if (!runVerified || packet.topic !== topic) return
+      const { actual, matched } = conditionReading(step, packet.msg)
+      if (matched) {
+        window.clearTimeout(batch.timer)
+        batch.conditionSocket = undefined
+        socket.close()
+        batch.index++
+        advanceSequence()
+        return
+      }
+      const reading = actual === undefined ? '消息中没有该字段' : `当前值 ${JSON.stringify(actual).slice(0, 100)}`
+      if (reading !== lastReading) setSequenceStatus(`${waiting} · ${reading}`)
+      lastReading = reading
+    }
+    socket.onclose = () => {
+      if (isCurrent()) finishSequence(`第 ${batch.index + 1} 步话题连接中断`)
+    }
   }
 
   function advanceSequence() {
@@ -329,6 +439,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
         batch.index++
         advanceSequence()
       }, (step.seconds ?? 0) * 1000)
+    } else if (step.kind === 'condition') {
+      waitForCondition(batch, step, progress)
     } else {
       setSequenceStatus(`${progress} · 执行命令`)
       if (!submitCommand(step.text)) finishSequence(`第 ${batch.index + 1} 步无法提交`)
@@ -337,24 +449,38 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects 
 
   function runSequence(draft: SavedSequence) {
     if (sequence.current || foreground.current || socketRef.current?.readyState !== WebSocket.OPEN || sequenceError(draft.steps)) return
-    sequence.current = { name: draft.name.trim() || '未命名组合', steps: draft.steps, index: 0, stopping: false }
+    if (!simulatorReady && draft.steps.some((step) => step.kind === 'condition')) {
+      setSequenceStatus('状态等待需要连接仿真器')
+      return
+    }
+    sequence.current = { name: draft.name.trim() || '未命名组合', steps: draft.steps, run, index: 0 }
     setSequenceRunning(true)
-    advanceSequence()
+    validateNext()
     terminal.current?.scrollIntoView({ block: 'nearest' })
   }
 
-  function interrupt() {
-    const id = foreground.current?.id
-    if (sequence.current) {
-      if (!id) {
-        finishSequence('已中断')
-        return
-      }
-      sequence.current.stopping = true
+  function stopSequence(reason: string) {
+    const batch = sequence.current
+    if (!batch || batch.stopping) return
+    if (!foreground.current) {
+      finishSequence(reason)
+      return
     }
+    batch.stopping = reason
+    setSequenceStatus(`${batch.name} · ${reason}，正在停止当前命令`)
+    interruptCommand()
+  }
+
+  function interruptCommand() {
+    const id = foreground.current?.id
     if (id && socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(JSON.stringify({ op: 'interrupt', id } satisfies TerminalRequest))
     }
+  }
+
+  function interrupt() {
+    if (sequence.current) stopSequence('已中断')
+    else interruptCommand()
   }
 
   function edit(text: string) {

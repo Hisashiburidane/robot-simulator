@@ -38,6 +38,12 @@ ros2 action send_goal NAME TYPE 'YAML' [--feedback]
 def checked_argv(command):
     if not isinstance(command, str) or not command.strip() or len(command) > 8192:
         raise ValueError("请输入 8192 字符以内的命令")
+    if "\0" in command:
+        raise ValueError("命令不能包含空字符")
+    try:
+        command.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("命令包含无效的 Unicode 字符") from None
     argv = shlex.split(command)
     match argv:
         case ["ros2", group, "list", *flags] if group in ("node", "topic", "service", "action"):
@@ -78,6 +84,10 @@ def checked_argv(command):
     raise ValueError("暂不支持该命令。输入 help 查看可用语法。")
 
 
+def terminal_argv(command):
+    return ["help"] if isinstance(command, str) and command.strip() == "help" else checked_argv(command)
+
+
 class TerminalSession:
     def __init__(self, socket, catalog, slots):
         self.socket = socket
@@ -114,6 +124,9 @@ class TerminalSession:
                     await self.send("catalog", id=identifier, catalog=self.catalog)
                 case "interrupt":
                     await self.interrupt(identifier)
+                case "validate":
+                    terminal_argv(payload.get("command"))
+                    await self.send("validated", id=identifier)
                 case "execute":
                     await self.execute(identifier, payload.get("command"))
                 case _:
@@ -126,7 +139,7 @@ class TerminalSession:
             raise ValueError("请先结束当前命令")
         if request_id in self.finished_ids or len(self.finished_ids) >= 1024:
             raise ValueError("命令 ID 已使用或会话历史已满，请重新连接")
-        argv = ["help"] if isinstance(command, str) and command.strip() == "help" else checked_argv(command)
+        argv = terminal_argv(command)
         if self.slots.locked():
             raise ValueError("终端正在处理其他会话")
         await self.slots.acquire()

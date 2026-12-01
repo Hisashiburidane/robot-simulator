@@ -57,7 +57,8 @@ function Panel({ icon, title, action, children, className = '' }: {
 }
 
 function App() {
-  const sim = useSimulation()
+  const stopSequenceRef = useRef<(reason: string) => void>(null)
+  const sim = useSimulation(stopSequenceRef)
   const { state } = sim
   const [workspace, setWorkspace] = useState<Workspace>(learningMode ? 'learning' : 'ros')
   const [showScan, setShowScan] = useState(true)
@@ -122,7 +123,7 @@ function App() {
       {sim.error && <Alert type="error" showIcon message={sim.error} />}
       {!sim.replay && learningMode && <div hidden={workspace !== 'learning'}>
         <Panel icon="lab" title="设备与命令"><LearningLab run={state?.run} paused={state?.paused} simulatorReady={ready}
-          visible={workspace === 'learning'} mechEffects={sim.mech ?? sim.puppy?.mech} /></Panel>
+          visible={workspace === 'learning'} mechEffects={sim.mech ?? sim.puppy?.mech} stopSequenceRef={stopSequenceRef} /></Panel>
       </div>}
       {!sim.replay && <div hidden={workspace !== 'ros'} className="ros-workspace">
         <Panel icon="lab" title="ROS 接口与消息"><RosConsole /></Panel>

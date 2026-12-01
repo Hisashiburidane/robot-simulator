@@ -168,6 +168,8 @@ a.model-status:hover { color: var(--accent); }
 .sequence-steps { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .sequence-steps > li { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 5px; padding: 8px; }
 .sequence-steps textarea { font: 13px/1.5 var(--mono); }
+.sequence-condition { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px; }
+.sequence-condition > :last-child { grid-column: 1 / -1; }
 .learning-sequence-status { color: var(--mint); font-size: 13px; }
 .learning-history { padding: 8px 12px; overflow: auto; scrollbar-gutter: stable; }
 .learning-history > p { margin-top: 7px; color: var(--text-muted); }

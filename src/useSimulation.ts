@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { bridgeUrl, learningMode, stationary, type Controls, type Grid, type MechEffects, type NavPath, type Planar, type Pose, type PuppyState, type ReplayFrame, type Scan, type SimState } from './protocol'
 
 const subscriptions = ['/sim/state', '/scan', '/sim/map', '/map', '/sim/localization', '/sim/puppy', '/plan']
 if (learningMode) subscriptions.push('/sim/mech/state')
 const replayFrames = (window as Window & { puppypiReplay?: ReplayFrame[] }).puppypiReplay
 
-export function useSimulation() {
+export function useSimulation(stopSequence?: RefObject<((reason: string) => void) | null>) {
   const socketRef = useRef<WebSocket | null>(null)
   const run = useRef<number | null>(null)
   const [connected, setConnected] = useState(false)
@@ -78,6 +78,7 @@ export function useSimulation() {
               break
             }
             if (run.current !== null && run.current !== current.run) {
+              stopSequence?.current?.('实验已重置')
               setGrid(undefined)
               setSlam(undefined)
               setLocalization(undefined)
@@ -103,6 +104,7 @@ export function useSimulation() {
       }
       socket.onclose = () => {
         if (disposed) return
+        stopSequence?.current?.('仿真连接中断')
         run.current = null
         setConnected(false)
         setState(undefined)
@@ -123,7 +125,7 @@ export function useSimulation() {
       clearTimeout(retry)
       socketRef.current?.close()
     }
-  }, [])
+  }, [stopSequence])
 
   const send = useCallback((message: object) => {
     if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify(message))
@@ -139,7 +141,14 @@ export function useSimulation() {
     if (!enabled) setCamera(undefined)
     send({ op: enabled ? 'subscribe' : 'unsubscribe', topic: '/image_raw/compressed' })
   }, [send])
-  const reset = () => replayFrames ? restartReplay.current() : send({ op: 'call_service', service: '/sim/reset' })
+  const reset = () => {
+    if (replayFrames) {
+      restartReplay.current()
+      return
+    }
+    stopSequence?.current?.('已请求重置实验')
+    send({ op: 'call_service', service: '/sim/reset' })
+  }
   const togglePause = () => {
     pause.current = !pause.current
     setPaused(pause.current)
