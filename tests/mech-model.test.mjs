@@ -133,6 +133,29 @@ test('Armored plays four banks independently of the maintenance panels', t => {
   assert.ok(models.every(model => !model.visible))
 })
 
+test('Super Pack brings its compact, textured pods to the BATTROID shoulder line', t => {
+  const mech = createMech('variable', 'FIGHTER')
+  t.after(() => mech.dispose())
+  const effects = { super: { mounted: true, state: 'standby', rpm: 0 } }
+  const left = mech.model.getObjectByName('super-left-pod')
+  const right = mech.model.getObjectByName('super-right-pod')
+  const casing = mech.model.getObjectByName('super-left-casing')
+  const hatch = mech.model.getObjectByName('display-left-hatch')
+  casing.geometry.computeBoundingBox()
+  assert.ok(casing.geometry.boundingBox.getSize(new Vector3()).x < 0.41)
+  assert.ok(hatch.children.some(child => child.material.map?.isDataTexture))
+
+  mech.update(1 / 60, 0, 'FIGHTER', effects)
+  const fighter = left.getWorldPosition(new Vector3())
+  for (let frame = 0; frame < 120; frame++) mech.update(1 / 60, 0, 'BATTROID', effects)
+  const battroid = left.getWorldPosition(new Vector3())
+  const opposite = right.getWorldPosition(new Vector3())
+  assert.ok(battroid.y > fighter.y + 0.5)
+  assert.ok(battroid.x > -0.25 && battroid.x < 0)
+  assert.ok(Math.abs(battroid.z) > 0.27 && Math.abs(battroid.z) < 0.32)
+  assert.equal(battroid.z, -opposite.z)
+})
+
 test('beam clearance, wing sockets and live pack effects survive all three forms', t => {
   const mech = createMech('variable', 'FIGHTER')
   t.after(() => mech.dispose())

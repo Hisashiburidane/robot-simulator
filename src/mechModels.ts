@@ -15,6 +15,30 @@ const lerp = THREE.MathUtils.lerp
 type ProfilePoint = [number, number]
 type Skin = Record<'armor' | 'trim' | 'frame' | 'mechanism' | 'glass' | 'light', THREE.MeshStandardMaterial>
 
+function panelTexture(accent: number, grille = false) {
+  const width = 64
+  const height = 32
+  const data = new Uint8Array(width * height * 4)
+  const rgb = [(accent >> 16) & 255, (accent >> 8) & 255, accent & 255]
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (x < 2 || x > 61 || y < 2 || y > 29) continue
+      const seam = x === 3 || x === 60 || y === 3 || y === 28
+      const stripe = x >= 48 && x < 56 && y >= 7 && y < 25
+      const vent = grille && x >= 11 && x < 42 && y >= 8 && y < 24 && x % 6 < 3
+      const shade = seam ? 78 : vent ? 43 : 120
+      data.set(stripe ? [...rgb, 255] : [shade, shade + 8, shade + 10, 255], (y * width + x) * 4)
+    }
+  }
+  const map = new THREE.DataTexture(data, width, height)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.generateMipmaps = true
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.magFilter = THREE.LinearFilter
+  map.needsUpdate = true
+  return new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.75 })
+}
+
 function attachmentMaterials() {
   const coat = (color: number, metalness = 0.24) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.48 })
   return {
@@ -24,6 +48,12 @@ function attachmentMaterials() {
     cyan: coat(0x278f9b),
     violet: coat(0x6c62ab),
     yellow: coat(0xe2b756),
+    superPanel: panelTexture(0xe39652, true),
+    foldPanel: panelTexture(0xb59ae4),
+    tornadoPanel: panelTexture(0x83dbe0, true),
+    armoredPanel: panelTexture(0xe8be7c),
+    speakerPanel: panelTexture(0xe8be7c, true),
+    radarPanel: panelTexture(0x83dbe0),
     charge: new THREE.MeshStandardMaterial({ color: 0xd6b9ff, emissive: 0xb383ff, emissiveIntensity: 1.1 }),
     warning: new THREE.MeshStandardMaterial({ color: 0xff9b4f, emissive: 0xe75a27, emissiveIntensity: 1.25 }),
     beamCore: new THREE.MeshBasicMaterial({ color: 0xf2ffff, toneMapped: false }),
@@ -65,6 +95,11 @@ function block(parent: THREE.Group, material: THREE.Material, w: number, h: numb
   return surface(parent, new THREE.BoxGeometry(w, h, d), material, x, y, z)
 }
 
+function panelDecal(parent: THREE.Group, material: THREE.Material, width: number, depth: number, x: number, y: number, z: number) {
+  const decal = surface(parent, new THREE.PlaneGeometry(width, depth), material, x, y, z)
+  decal.rotation.x = -halfTurn
+  decal.castShadow = false
+}
 function shell(parent: THREE.Group, material: THREE.Material, outline: ProfilePoint[], depth: number, x: number, y: number, z: number) {
   const shape = new THREE.Shape()
   outline.forEach(([u, v], index) => index ? shape.lineTo(u, -v) : shape.moveTo(u, -v))
@@ -148,12 +183,12 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
   const fuselage = mount(model)
   const back = mount(model)
   back.name = 'dorsal-pack-carrier'
-  const saddle = mount(back, -0.14, 0.105)
-  block(saddle, pack.titanium, 0.46, 0.058, 0.17, 0, 0, 0)
+  const saddle = mount(back, -0.11, 0.105)
+  block(saddle, color.frame, 0.31, 0.049, 0.15, 0, 0, 0)
   const braces = [-1, 1].map(side => {
     const brace = block(model, color.frame, 1, 0.055, 0.045, 0, 0, 0)
     return { brace, chest: mount(fuselage, -0.15, 0.09, side * 0.074),
-      carrier: mount(saddle, 0.12, -0.016, side * 0.074) }
+      carrier: mount(saddle, 0.09, -0.016, side * 0.065) }
   })
   const carrierEnd = new THREE.Vector3()
   const chestEnd = new THREE.Vector3()
@@ -261,47 +296,44 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     }
   }
 
-  const superPack = mount(back, -0.33, 0.17)
+  const superPack = mount(back)
   superPack.name = 'super-pack'
-  const pods = [-1, 1].map((side) => {
-    const pod = mount(superPack, 0, 0, side * 0.275)
-    block(pod, pack.titanium, 0.40, 0.045, 0.22, 0.06, -0.034, -side * 0.09)
-    shell(pod, pack.ceramic, [[-0.34, -0.115], [0.12, -0.126], [0.29, -0.073], [0.34, 0], [0.26, 0.086],
-      [0.105, 0.129], [-0.34, 0.115]], 0.175, 0, -0.035, 0)
-    block(pod, pack.bronze, 0.052, 0.021, 0.208, 0.104, 0.146, 0)
-    const lid = mount(pod, -0.14, 0.153, side * 0.085)
-    lid.name = side < 0 ? 'display-left-hatch' : 'display-right-hatch'
-    block(pod, color.frame, 0.265, 0.014, 0.15, -0.14, 0.146, 0)
-    block(lid, pack.ceramic, 0.28, 0.023, 0.167, 0, 0.014, -side * 0.084)
-    for (const x of [-0.09, -0.03, 0.03, 0.09]) {
-      block(lid, color.frame, 0.034, 0.011, 0.09, x, 0.03, -side * 0.084)
-    }
-    // Miniatures are attached to the pack throughout this authored display sequence.
-    const miniatures = [0, 1].map(index => {
-      return displayMiniature(pod, `display-missile-${side < 0 ? 'left' : 'right'}-${index}`,
-        new THREE.Vector3(-0.15, 0.155, side * 0.038 * (2 * index - 1)), side * (0.25 + index * 0.14), 0.30 + index * 0.08, 1)
-    })
-    ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
-    ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
-    const jet = mount(pod, -0.457, 0.055)
-    jet.name = side < 0 ? 'super-left-exhaust' : 'super-right-exhaust'
-    plumeLayer(jet, pack.plume, 0.097, 1).renderOrder = 2
-    plumeLayer(jet, pack.core, 0.059, 0.68).renderOrder = 1
-    const marker = block(pod, color.frame, 0.085, 0.025, 0.060, -0.275, 0.155, side * 0.068)
+  const shoulder = new THREE.Vector3()
+  const pods = [-1, 1].map(side => {
+    const name = side < 0 ? 'left' : 'right'
+    const pod = mount(superPack)
+    pod.name = `super-${name}-pod`
+    block(pod, pack.titanium, 0.15, 0.056, 0.077, 0.069, -0.041, 0)
+    const casing = shell(pod, pack.ceramic,
+      [[-0.17, -0.078], [0.135, -0.078], [0.19, -0.052], [0.19, 0.052], [0.135, 0.078], [-0.17, 0.078]],
+      0.091, 0, -0.047, 0)
+    casing.name = `super-${name}-casing`
+    const lid = mount(pod, 0.032, 0.053, side * 0.069)
+    lid.name = `display-${name}-hatch`
+    block(lid, pack.ceramic, 0.195, 0.014, 0.142, 0, 0, -side * 0.069)
+    panelDecal(lid, pack.superPanel, 0.164, 0.109, 0, 0.008, -side * 0.069)
+    const miniatures = [0, 1].map(index =>
+      displayMiniature(pod, `display-missile-${name}-${index}`,
+        new THREE.Vector3(0.024, 0.052, side * 0.031 * (2 * index - 1)),
+        side * (0.25 + index * 0.14), 0.36 + index * 0.08, 0.72))
+    ellipse(pod, pack.titanium, 0.064, 0.056, -0.188, 0.003, 0, 0.07)
+    ellipse(pod, color.frame, 0.052, 0.012, -0.216, 0.003, 0)
+    const jet = mount(pod, -0.222, 0.003)
+    jet.name = `super-${name}-exhaust`
+    plumeLayer(jet, pack.plume, 0.048, 1).renderOrder = 2
+    plumeLayer(jet, pack.core, 0.031, 0.68).renderOrder = 1
+    const marker = block(pod, color.frame, 0.032, 0.007, 0.027, -0.123, 0.055, side * 0.033)
     return { pod, jet, marker, lid, miniatures, side }
   })
-  const fold = mount(back, -0.62, 0.16)
+
+  const fold = mount(back, -0.27, 0.148)
   fold.name = 'fold-booster'
-  block(fold, pack.titanium, 0.41, 0.045, 0.124, 0.18, -0.018, 0)
-  shell(fold, color.frame, [[-0.28, -0.108], [-0.075, -0.153], [0.16, -0.132], [0.205, -0.071], [0.205, 0.071],
-    [0.16, 0.132], [-0.075, 0.153], [-0.28, 0.108]], 0.12, 0, 0, 0)
-  for (const side of [-1, 1]) {
-    block(fold, pack.violet, 0.335, 0.067, 0.054, -0.06, 0.077, side * 0.118)
-  }
-  ellipse(fold, pack.violet, 0.092, 0.036, -0.29, 0.065, 0)
-  ellipse(fold, color.glass, 0.065, 0.012, -0.313, 0.065, 0)
-  const gauge = [-0.199, -0.117, -0.035, 0.047].map((x) =>
-    block(fold, pack.violet, 0.067, 0.023, 0.105, x, 0.126, 0))
+  shell(fold, pack.violet, [[-0.22, -0.095], [0.13, -0.095], [0.18, -0.061], [0.18, 0.061],
+    [0.13, 0.095], [-0.22, 0.095]], 0.077, 0, -0.033, 0)
+  ellipse(fold, color.glass, 0.045, 0.018, -0.226, 0.01, 0)
+  panelDecal(fold, pack.foldPanel, 0.27, 0.14, -0.009, 0.045, 0)
+  const gauge = [-0.115, -0.055, 0.005, 0.065].map(x =>
+    block(fold, pack.violet, 0.039, 0.009, 0.034, x, 0.049, 0))
 
   const tornado = mount(back)
   tornado.name = 'tornado-pack'
@@ -309,50 +341,40 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const seat = mount(tornado)
     const pivot = mount(seat, -0.08, -0.02, side * 0.263)
     pivot.name = side < 0 ? 'tornado-left-nacelle' : 'tornado-right-nacelle'
-    block(seat, pack.titanium, 0.18, 0.071, 0.32, -0.08, -0.02, side * 0.123)
-    const joint = surface(pivot, new THREE.CylinderGeometry(0.101, 0.101, 0.034, 16), pack.titanium, 0, 0, side * 0.15)
-    joint.rotation.x = halfTurn
-    for (const offset of [-0.065, 0.065]) {
-      ellipse(pivot, pack.cyan, 0.071, 0.48, -0.029, 0, offset, 0.087)
-      ellipse(pivot, color.frame, 0.062, 0.031, 0.225, 0, offset)
-      exhaust(pivot, color, -0.287, 0, offset, 0.066)
-      block(pivot, pack.ceramic, 0.21, 0.02, 0.055, 0.021, 0.079, offset)
+    block(seat, pack.titanium, 0.11, 0.031, 0.165, -0.08, -0.02, side * 0.204)
+    block(pivot, pack.cyan, 0.23, 0.086, 0.162, 0, 0, 0)
+    for (const offset of [-0.039, 0.039]) {
+      ellipse(pivot, pack.titanium, 0.034, 0.035, -0.122, 0, offset)
+      ellipse(pivot, color.frame, 0.025, 0.008, -0.141, 0, offset)
     }
-    block(pivot, pack.cyan, 0.34, 0.04, 0.14, -0.053, 0.057, 0)
-    block(pivot, pack.yellow, 0.052, 0.021, 0.18, -0.156, 0.085, 0)
+    panelDecal(pivot, pack.tornadoPanel, 0.194, 0.114, 0, 0.044, 0)
     return { seat, pivot }
   })
 
   const armored = mount(back, 0.04, 0.05)
   armored.name = 'armored-pack'
   const panels = [-1, 1].map((side) => {
-    const hinge = mount(armored, 0, 0.082, side * 0.39)
+    const hinge = mount(armored, 0, 0.06, side * 0.285)
     hinge.name = side < 0 ? 'armored-left-panel' : 'armored-right-panel'
-    shell(armored, pack.titanium, [[-0.31, -0.121], [0.165, -0.13], [0.3, -0.059], [0.25, 0.11], [-0.265, 0.145]],
-      0.12, 0, -0.014, side * 0.262)
-    block(armored, color.frame, 0.344, 0.027, 0.121, -0.055, 0.112, side * 0.235)
-    shell(hinge, pack.ceramic, [[-0.3, -0.087], [0.162, -0.105], [0.26, -0.049], [0.195, 0.077], [-0.25, 0.111]],
-      0.050, 0, 0.051, -side * 0.102)
-    block(hinge, pack.bronze, 0.375, 0.023, 0.062, -0.025, 0.114, -side * 0.095)
-    for (const x of [-0.21, -0.098, 0.014]) {
-      block(hinge, pack.titanium, 0.085, 0.025, 0.05, x, 0.107, -side * 0.163)
-    }
-    const light = block(hinge, color.frame, 0.056, 0.022, 0.047, 0.174, 0.107, -side * 0.087)
+    block(armored, pack.titanium, 0.36, 0.066, 0.167, 0, 0.02, side * 0.215)
+    block(hinge, pack.ceramic, 0.36, 0.019, 0.145, 0, 0, -side * 0.074)
+    panelDecal(hinge, pack.armoredPanel, 0.30, 0.104, 0, 0.01, -side * 0.074)
+    const light = block(hinge, color.frame, 0.026, 0.008, 0.02, 0.135, 0.016, -side * 0.04)
     return { hinge, light, side, name: side < 0 ? 'left' : 'right' } as const
   })
 
   // Separate show-model pods keep the maintenance hinges faithful to their ROS joint readings.
   const armorBays = [-1, 1].flatMap(side => [0, 1].map(row => {
-    const rack = mount(armored, -0.23 + row * 0.29, 0.16, side * 0.485)
-    block(rack, pack.titanium, 0.255, 0.09, 0.16, 0, -0.015, 0)
-    block(rack, color.frame, 0.233, 0.019, 0.148, 0, 0.038, 0)
-    const cover = mount(rack, 0, 0.055, side * 0.084)
-    block(cover, pack.ceramic, 0.255, 0.023, 0.17, 0, 0.013, -side * 0.085)
-    block(cover, pack.bronze, 0.19, 0.012, 0.035, 0, 0.03, -side * 0.085)
+    const rack = mount(armored, -0.14 + row * 0.18, 0.062, side * 0.346)
+    block(rack, pack.titanium, 0.167, 0.05, 0.113, 0, -0.013, 0)
+    block(rack, color.frame, 0.144, 0.008, 0.092, 0, 0.015, 0)
+    const cover = mount(rack, 0, 0.022, side * 0.056)
+    block(cover, pack.ceramic, 0.165, 0.012, 0.111, 0, 0, -side * 0.056)
+    panelDecal(cover, pack.armoredPanel, 0.14, 0.083, 0, 0.007, -side * 0.056)
     const miniatures = Array.from({ length: 4 }, (_, i) =>
       displayMiniature(rack, `display-armored-${side < 0 ? 'left' : 'right'}-${row}-${i}`,
-        new THREE.Vector3((i % 2 - 0.5) * 0.11, 0.05, side * (Math.floor(i / 2) - 0.5) * 0.055),
-        side * (0.20 + i * 0.09), 0.24 + row * 0.16 + (i % 2) * 0.07, 0.64))
+        new THREE.Vector3((i % 2 - 0.5) * 0.062, 0.022, side * (Math.floor(i / 2) - 0.5) * 0.045),
+        side * (0.20 + i * 0.09), 0.24 + row * 0.16 + (i % 2) * 0.07, 0.5))
     return { side, row, cover, miniatures }
   }))
 
@@ -360,31 +382,22 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const name = side < 0 ? 'left' : 'right'
     const pod = mount(fuselage, -0.155, 0.13, side * 0.685)
     pod.name = `fold-speaker-${name}`
-    block(pod, pack.titanium, 0.19, 0.035, 0.179, 0, -0.02, -side * 0.088)
-    shell(pod, pack.yellow, [[-0.19, -0.079], [0.09, -0.098], [0.175, -0.037], [0.175, 0.04],
-      [0.085, 0.098], [-0.19, 0.079]], 0.112, 0, 0, 0)
-    block(pod, color.frame, 0.24, 0.013, 0.132, -0.029, 0.121, 0)
-    for (const x of [-0.124, -0.087, -0.05, -0.013, 0.024, 0.061]) {
-      block(pod, pack.titanium, 0.012, 0.011, 0.103, x, 0.132, 0)
-    }
-    const grille = block(pod, color.mechanism, 0.065, 0.015, 0.073, -0.012, 0.143, side * 0.012)
+    block(pod, pack.yellow, 0.173, 0.053, 0.119, 0, 0, 0)
+    panelDecal(pod, pack.speakerPanel, 0.151, 0.098, 0, 0.027, 0)
+    const grille = block(pod, color.mechanism, 0.038, 0.008, 0.035, -0.012, 0.032, 0)
     return { pod, grille, name } as const
   })
 
   const radar = mount(back, -0.2, 0.15)
   radar.name = 'rvf-radar'
-  const mast = block(radar, pack.titanium, 0.082, 0.14, 0.11, 0, 0.07, 0)
+  const mast = block(radar, pack.titanium, 0.046, 0.10, 0.061, 0, 0.07, 0)
   const turntable = mount(radar, 0, 0.04)
   turntable.name = 'rvf-radar-turntable'
-  surface(turntable, new THREE.CylinderGeometry(0.195, 0.204, 0.037, 32), color.frame, 0, 0, 0)
-  surface(turntable, new THREE.CylinderGeometry(0.178, 0.207, 0.047, 32), pack.ceramic, 0, 0.034, 0)
-  surface(turntable, new THREE.RingGeometry(0.147, 0.162, 32), pack.cyan, 0, 0.059, 0).rotation.x = -halfTurn
-  for (const side of [-1, 1]) {
-    block(turntable, pack.cyan, 0.183, 0.015, 0.025, 0.012, 0.058, side * 0.066)
-  }
-  const direction = block(turntable, color.trim, 0.144, 0.016, 0.040, 0.065, 0.060, 0)
+  surface(turntable, new THREE.CylinderGeometry(0.119, 0.136, 0.035, 24), pack.ceramic, 0, 0, 0)
+  panelDecal(turntable, pack.radarPanel, 0.15, 0.128, 0, 0.018, 0)
+  const direction = block(turntable, color.trim, 0.044, 0.008, 0.018, 0.087, 0.018, 0)
 
-  const sweep = surface(turntable, new THREE.CircleGeometry(0.37, 22, -0.22, 0.44), pack.beamHalo, 0, 0.071, 0)
+  const sweep = surface(turntable, new THREE.CircleGeometry(0.37, 22, -0.22, 0.44), pack.beamHalo, 0, 0.028, 0)
   sweep.rotation.x = -halfTurn
   sweep.castShadow = false
   sweep.name = 'rvf-scan-sector'
@@ -412,10 +425,9 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     return { side, wing, leg, foot, forearm: arm(model, color, 0.88) }
   })
 
-  // In FIGHTER these reproduce the original wingtip hardpoints exactly.
   speakerPods.forEach(({ pod }, i) => {
     limbs[i].wing.add(pod)
-    pod.position.set(-0.115, 0.05, limbs[i].side * 0.518)
+    pod.position.set(-0.173, 0.061, limbs[i].side * 0.354)
   })
   const bellySocket = new THREE.Vector3(0.17, -0.105, 0)
   const handSocket = new THREE.Vector3(0.09, -0.25, 0)
@@ -445,6 +457,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     // The nose folds down to form the chest; the dorsal carrier folds the other way onto the back.
     back.position.set(lerp(-0.27, 0.025, flight), lerp(0.98, 0.31, flight) + walker * 0.10, 0)
     back.rotation.z = 0.53 * grounded
+    inverseBack.copy(back.quaternion).invert()
     for (const { brace, chest, carrier } of braces) {
       chestEnd.copy(chest.position).applyQuaternion(fuselage.quaternion).add(fuselage.position)
       carrierEnd.copy(carrier.position).add(saddle.position).applyQuaternion(back.quaternion).add(back.position)
@@ -497,14 +510,17 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const salvo = clip?.clip === 'super_salvo' && effects?.super?.mounted ? clip.progress : 0
     const opening = THREE.MathUtils.smoothstep(salvo, 0, 0.21) * (1 - THREE.MathUtils.smoothstep(salvo, 0.78, 1))
     for (const { pod, jet, marker, lid, miniatures, side } of pods) {
-      pod.position.z = side * lerp(0.32, 0.275, flight)
+      // Move with the shoulder line during conversion, retaining the docking offset.
+      shoulder.set(lerp(-0.14, -0.29, flight), lerp(1.17, 0.46, flight), side * lerp(0.302, 0.23, flight))
+      pod.position.copy(shoulder).sub(back.position).applyQuaternion(inverseBack)
+      pod.rotation.z = lerp(-0.32, 0, flight) - back.rotation.z
       lid.rotation.x = side * opening * 1.4
       miniatures.forEach((pose, i) => {
         const frame = (salvo - 0.21 - i * 0.15 - (side > 0 ? 0.05 : 0)) / 0.36
         pose(frame, opening)
       })
       jet.visible = effects?.super?.mounted === true && effects.super.state === 'running' && power > 0 && rpm > 0
-      jet.scale.set(0.045 + 0.52 * spool, 0.55 + 0.45 * spool, 0.55 + 0.45 * spool)
+      jet.scale.set(0.04 + 0.35 * spool, 0.55 + 0.45 * spool, 0.55 + 0.45 * spool)
       marker.material = effects?.super?.state === 'overheated' ? pack.warning : rpm > 100 ? color.light : color.frame
     }
     const charged = Math.ceil((effects?.fold?.progress ?? 0) * gauge.length)
@@ -525,9 +541,9 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
       grille.material = reading?.level ? color.light : color.mechanism
     }
     const extension = effects?.rvf?.extension ?? 0
-    mast.scale.y = 0.28 + extension * 1.15
-    mast.position.y = (0.04 + extension * 0.16) / 2
-    turntable.position.y = 0.04 + extension * 0.16
+    mast.scale.y = 0.3 + extension * 0.95
+    mast.position.y = (0.032 + extension * 0.105) / 2
+    turntable.position.y = 0.032 + extension * 0.105
     radar.rotation.z = -back.rotation.z
     turntable.rotation.y = effects?.rvf?.yaw ?? 0
     sweep.visible = effects?.rvf?.state === 'scanning'
@@ -547,7 +563,6 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
       forearm.position.set(lerp(0.017, -0.04, flight), lerp(1.007, 0.26, flight) + 0.04 * walker, side * lerp(0.275, 0.243, flight))
       forearm.rotation.z = -stride * 0.32 - halfTurn * flight + 0.99 * walker
     }
-    inverseBack.copy(back.quaternion).invert()
     nacelles.forEach(({ seat }, i) => {
       const wing = limbs[i].wing
       seat.position.copy(wing.position).sub(back.position).applyQuaternion(inverseBack)
@@ -636,7 +651,12 @@ export function createMech(id: LocalMechId, form: MechForm) {
         if (object instanceof THREE.Mesh) object.geometry.dispose()
       })
       Object.values(color).forEach((material) => material.dispose())
-      if (attachments) Object.values(attachments).forEach((material) => material.dispose())
+      if (attachments) {
+        Object.values(attachments).forEach((material) => {
+          material.map?.dispose()
+          material.dispose()
+        })
+      }
     },
   }
 }

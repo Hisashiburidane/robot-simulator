@@ -79,6 +79,8 @@ ros2 topic echo --once /puppypi/sim/mech/form
 
 FIGHTER 的 Gun Pod 在机腹，变形过程中向右手移动。翼炮、Tornado 吊舱和扬声器跟随机翼，背部挂架与胸部各自转动。形态影响装配台造型，现有 PuppyPi 运动、TF 教学坐标和 RVF 校准室仍采用已有仿真模型。
 
+六套配装采用紧凑外壳，通风格栅和色标以贴图呈现。Super Pack 在 FIGHTER 贴于机体上方，变成 BATTROID 时把两只短舱收向双肩后侧。
+
 每套背包都有独立的装卸服务。下面列出挂载后的代表操作。除参数外，接口路径均相对于 `/puppypi/sim/mech/`；每套配装页面都给出完整的可编辑命令。
 
 | 配装 | ROS 操作 | 模型反馈 |
