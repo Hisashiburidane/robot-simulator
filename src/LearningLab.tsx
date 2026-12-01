@@ -8,12 +8,16 @@ import { bridgeUrl, learningSocket, type MechEffects, type Scan } from './protoc
 import { SpeakerMonitor } from './SpeakerMonitor'
 import { MechPreview } from './MechPreview'
 import { newSequence, SequenceEditor } from './SequenceEditor'
+import { SequenceHistory } from './SequenceHistory'
 import { conditionReading, maxSequenceSteps, rosRejection, sequenceError, sequenceId,
   type ConditionStep, type SavedSequence } from './learningSequence'
+import { appendOutput, createSequenceReport, maxSequenceReports, updateSequenceReport,
+  type HistoryEvent, type RunOutcome, type SequenceReport } from './sequenceReport'
 
 type Entry = { id: string; command: string; stdout: string; stderr: string; status: string }
 type Foreground = { id: string; argv: string[]; output: string; rejection: string }
 type SequenceRun = {
+  id: string
   name: string
   steps: SavedSequence['steps']
   run?: number
@@ -24,10 +28,6 @@ type SequenceRun = {
   stopping?: string
 }
 type Point = { x: number; y: number }
-function appendOutput(previous: string, text: string) {
-  const next = previous + text
-  return next.length > 12000 ? '… 较早的输出已截断\n' + next.slice(-11970) : next
-}
 
 const compact = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 
@@ -201,6 +201,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
   const [sequenceStatus, setSequenceStatus] = useState('')
   const [sequenceOpen, setSequenceOpen] = useState(false)
   const [sequenceDraft, setSequenceDraft] = useState(newSequence)
+  const [sequenceReports, setSequenceReports] = useState<SequenceReport[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
   const busy = Boolean(activeId || sequenceRunning)
   const canAppend = sequenceDraft.steps.length < maxSequenceSteps
   const input = useRef<React.ComponentRef<typeof Input.TextArea>>(null)
@@ -247,6 +249,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
           if (event.op === 'validated') {
             window.clearTimeout(batch.timer)
             batch.validationId = undefined
+            recordSequence(batch, { type: 'step', index: batch.index, state: 'pending' })
             batch.index++
             validateNext()
           } else if (event.op === 'error') {
@@ -271,21 +274,26 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
         const current = foreground.current
         if (!current || event.id !== current.id) return
         if (event.op === 'started') current.argv = event.argv
-        if (batch && event.op === 'output' && !current.rejection) {
-          current.output = appendOutput(current.output, event.text)
-          current.rejection = rosRejection(current.argv, current.output)
+        if (batch && event.op === 'output') {
+          recordSequence(batch, { type: 'output', index: batch.index, stream: event.stream, text: event.text })
+          if (!current.rejection) {
+            current.output = appendOutput(current.output, event.text)
+            current.rejection = rosRejection(current.argv, current.output)
+          }
         }
         if (event.op !== 'exit' && event.op !== 'error') return
         foreground.current = null
         setActiveId(null)
         if (!batch) return
         if (batch.stopping || (event.op === 'exit' && event.reason === 'interrupted')) {
-          finishSequence(batch.stopping ?? '已中断')
+          finishSequence(batch.stopping ?? '已中断', 'stopped')
         } else if (event.op === 'error') {
+          recordSequence(batch, { type: 'output', index: batch.index, stream: 'stderr', text: event.message })
           finishSequence(`第 ${batch.index + 1} 步提交失败`)
         } else if (event.code !== 0 || current.rejection) {
           finishSequence(`第 ${batch.index + 1} 步失败 · ${current.rejection || `退出码 ${event.code}`}`)
         } else {
+          recordSequence(batch, { type: 'step', index: batch.index, state: 'succeeded', detail: '退出码 0' })
           batch.index++
           advanceSequence()
         }
@@ -298,7 +306,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
         if (id) setEntries((before) => before.map((entry) => entry.id === id ? { ...entry, status: '连接中断' } : entry))
         foreground.current = null
         setActiveId(null)
-        if (sequence.current) finishSequence(sequence.current.stopping ?? '命令服务连接中断')
+        if (sequence.current) finishSequence(sequence.current.stopping ?? '命令服务连接中断', 'stopped')
         retry = window.setTimeout(connect, 1200)
       }
     }
@@ -339,12 +347,17 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
     if (!sequence.current) submitCommand(text)
   }
 
-  function finishSequence(result: string) {
+  function recordSequence(batch: SequenceRun, event: HistoryEvent) {
+    setSequenceReports((reports) => reports.map((report) => report.id === batch.id ? updateSequenceReport(report, event) : report))
+  }
+
+  function finishSequence(result: string, outcome: RunOutcome = 'failed') {
     const batch = sequence.current
     if (!batch) return
     sequence.current = null
     window.clearTimeout(batch.timer)
     batch.conditionSocket?.close()
+    recordSequence(batch, { type: 'finish', index: batch.index, outcome, detail: result })
     setSequenceRunning(false)
     setSequenceStatus(`${batch.name} · ${result}`)
   }
@@ -367,6 +380,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
     batch.index = next
     const id = 'validate-' + ++idSequence.current
     batch.validationId = id
+    recordSequence(batch, { type: 'step', index: next, state: 'validating' })
     setSequenceStatus(`${batch.name} · 正在检查第 ${next + 1}/${batch.steps.length} 步`)
     batch.timer = window.setTimeout(() => finishSequence(`第 ${next + 1} 步校验超时`), 5000)
     socket.send(JSON.stringify({ op: 'validate', id, command: step.text } satisfies TerminalRequest))
@@ -381,6 +395,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
     let runVerified = false
     let lastReading = '未收到话题消息'
     batch.conditionSocket = socket
+    recordSequence(batch, { type: 'step', index: batch.index, state: 'waiting', detail: lastReading })
     setSequenceStatus(waiting)
     batch.timer = window.setTimeout(() => {
       if (isCurrent()) finishSequence(`第 ${batch.index + 1} 步等待超时 · ${lastReading}`)
@@ -407,20 +422,24 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
       }
       if (!runVerified || packet.topic !== topic) return
       const { actual, matched } = conditionReading(step, packet.msg)
+      const reading = actual === undefined ? '消息中没有该字段' : `当前值 ${JSON.stringify(actual).slice(0, 100)}`
       if (matched) {
         window.clearTimeout(batch.timer)
         batch.conditionSocket = undefined
         socket.close()
+        recordSequence(batch, { type: 'step', index: batch.index, state: 'succeeded', detail: reading })
         batch.index++
         advanceSequence()
         return
       }
-      const reading = actual === undefined ? '消息中没有该字段' : `当前值 ${JSON.stringify(actual).slice(0, 100)}`
-      if (reading !== lastReading) setSequenceStatus(`${waiting} · ${reading}`)
+      if (reading !== lastReading) {
+        setSequenceStatus(`${waiting} · ${reading}`)
+        recordSequence(batch, { type: 'step', index: batch.index, state: 'waiting', detail: reading })
+      }
       lastReading = reading
     }
     socket.onclose = () => {
-      if (isCurrent()) finishSequence(`第 ${batch.index + 1} 步话题连接中断`)
+      if (isCurrent()) finishSequence(`第 ${batch.index + 1} 步话题连接中断`, 'stopped')
     }
   }
 
@@ -429,13 +448,16 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
     if (!batch) return
     const step = batch.steps[batch.index]
     if (!step) {
-      finishSequence('全部完成')
+      finishSequence('全部完成', 'succeeded')
       return
     }
     const progress = `${batch.name} · 第 ${batch.index + 1}/${batch.steps.length} 步`
     if (step.kind === 'wait') {
       setSequenceStatus(`${progress} · 等待 ${step.seconds} 秒`)
+      recordSequence(batch, { type: 'step', index: batch.index, state: 'waiting' })
       batch.timer = window.setTimeout(() => {
+        if (sequence.current !== batch) return
+        recordSequence(batch, { type: 'step', index: batch.index, state: 'succeeded' })
         batch.index++
         advanceSequence()
       }, (step.seconds ?? 0) * 1000)
@@ -443,6 +465,7 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
       waitForCondition(batch, step, progress)
     } else {
       setSequenceStatus(`${progress} · 执行命令`)
+      recordSequence(batch, { type: 'step', index: batch.index, state: 'running' })
       if (!submitCommand(step.text)) finishSequence(`第 ${batch.index + 1} 步无法提交`)
     }
   }
@@ -453,17 +476,21 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
       setSequenceStatus('状态等待需要连接仿真器')
       return
     }
-    sequence.current = { name: draft.name.trim() || '未命名组合', steps: draft.steps, run, index: 0 }
+    const id = sequenceId()
+    const name = draft.name.trim() || '未命名组合'
+    const report = createSequenceReport(id, name, draft.steps)
+    sequence.current = { id, name, steps: draft.steps, run, index: 0 }
     setSequenceRunning(true)
+    setSequenceReports((reports) => [report, ...reports.slice(0, maxSequenceReports - 1)])
+    openHistory()
     validateNext()
-    terminal.current?.scrollIntoView({ block: 'nearest' })
   }
 
   function stopSequence(reason: string) {
     const batch = sequence.current
     if (!batch || batch.stopping) return
     if (!foreground.current) {
-      finishSequence(reason)
+      finishSequence(reason, 'stopped')
       return
     }
     batch.stopping = reason
@@ -499,6 +526,11 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
   function openSequence() {
     setSequenceOpen(true)
     window.requestAnimationFrame(() => document.getElementById('learning-sequence')?.scrollIntoView({ block: 'nearest' }))
+  }
+
+  function openHistory() {
+    setHistoryOpen(true)
+    window.requestAnimationFrame(() => document.getElementById('sequence-history')?.scrollIntoView({ block: 'nearest' }))
   }
 
   return <div className="learning-lab">
@@ -563,6 +595,8 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
             <div className="sequence-actions">
               <Button size="small" aria-expanded={sequenceOpen} aria-controls="learning-sequence"
                 onClick={openSequence}>自定义指令{sequenceDraft.steps.length ? `（${sequenceDraft.steps.length}）` : ''}</Button>
+              <Button size="small" disabled={!sequenceReports.length} aria-expanded={historyOpen} aria-controls="sequence-history"
+                onClick={openHistory}>执行记录</Button>
               <Button size="small" disabled={!connected || busy} onClick={() => execute('help')}>查看命令</Button>
             </div>
           </div>
@@ -600,6 +634,9 @@ export function LearningLab({ run, paused, simulatorReady, visible, mechEffects,
             </div>
           </form>
         </section>
+        <div hidden={!historyOpen}>
+          <SequenceHistory reports={sequenceReports} onStop={() => stopSequence('已中断')} onClose={() => setHistoryOpen(false)} />
+        </div>
         <div hidden={!sequenceOpen}>
           <SequenceEditor draft={sequenceDraft} onChange={setSequenceDraft} onRun={runSequence}
             onClose={() => setSequenceOpen(false)} canRun={connected && !busy} />

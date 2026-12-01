@@ -168,6 +168,19 @@ a.model-status:hover { color: var(--accent); }
 .sequence-steps { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .sequence-steps > li { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 5px; padding: 8px; }
 .sequence-steps textarea { font: 13px/1.5 var(--mono); }
+.sequence-run-steps { max-height: 380px; overflow-y: auto; scrollbar-gutter: stable; }
+.sequence-run-steps > li { display: block; padding: 0; }
+.sequence-run-steps summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px; }
+.sequence-run-steps summary::before { content: '›'; color: var(--text-muted); }
+.sequence-run-steps details[open] > summary::before { transform: rotate(90deg); }
+.sequence-step-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-step-state { white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.sequence-step-state[data-state="succeeded"] { color: var(--mint); }
+.sequence-step-state[data-state="failed"], .sequence-step-state[data-state="stopped"], .sequence-step-error { color: #ffc098; }
+.sequence-step-state[data-state="validating"], .sequence-step-state[data-state="running"], .sequence-step-state[data-state="waiting"] { color: var(--accent); }
+.sequence-step-log { padding: 0 8px 8px; overflow-wrap: anywhere; }
+.sequence-step-log > * { margin: 6px 0 0; }
+.sequence-step-log pre { white-space: pre-wrap; }
 .sequence-condition { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px; }
 .sequence-condition > :last-child { grid-column: 1 / -1; }
 .learning-sequence-status { color: var(--mint); font-size: 13px; }
