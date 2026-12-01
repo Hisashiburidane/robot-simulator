@@ -56,6 +56,7 @@ h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.04
 .scene-select { position: absolute; top: 13px; left: 13px; right: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; pointer-events: none; }
 .scene-select > * { pointer-events: auto; }
 .scene-select .ant-select { min-width: 93px; }
+.scene-effect-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
 .model-select { width: 152px; }
 .model-status { position: absolute; right: 13px; bottom: 43px; max-width: calc(100% - 26px); color: #c4cbd0; background: #11151be6; border: 1px solid #333c45; padding: 5px 8px; border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; }
 a.model-status:hover { color: var(--accent); }

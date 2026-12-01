@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Button from 'antd/es/button'
 import Segmented from 'antd/es/segmented'
+import Switch from 'antd/es/switch'
 import { mechForms, type MechForm } from './mechModels'
 import { Arena } from './Arena'
 import type { MechEffects } from './protocol'
@@ -52,6 +53,7 @@ export function MechPreview({ section, effects, commandId, changeForm, canComman
   const [previewForm, setPreviewForm] = useState<MechForm>()
   const [progress, setProgress] = useState(0)
   const [cameraReset, setCameraReset] = useState(0)
+  const [showCrossfire, setShowCrossfire] = useState(false)
   const pack = section && Object.hasOwn(previewPacks, section) ? section as Pack : undefined
   const sample = section && Object.hasOwn(demos, section) ? demos[section as keyof typeof demos] : undefined
   const playing = Boolean(demo && demo.section === section && demo.commandId === commandId)
@@ -84,6 +86,8 @@ export function MechPreview({ section, effects, commandId, changeForm, canComman
         disabled={!previewing && !canCommand} onChange={previewing ? setPreviewForm : changeForm} />
       <span role="status">{playing ? '本地试玩' : previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
       <div>
+        <label className="scene-effect-toggle">背景交火 <Switch size="small" checked={showCrossfire}
+          onChange={setShowCrossfire} aria-label="枪林弹雨特效" /></label>
         {sample && <Button size="small" onClick={() => startDemo(false)}>{sample.label}</Button>}
         {section === 'effects' && <Button size="small" onClick={() => startDemo(true)}>试玩侧置光束</Button>}
         {(pack || playing) && <Button size="small" aria-pressed={previewing} onClick={() => {
@@ -98,7 +102,7 @@ export function MechPreview({ section, effects, commandId, changeForm, canComman
     </div>
     <div className="viewport learning-mech-preview">
       <Arena showScan={false} cameraReset={cameraReset} focusModel={0} closeUp model="variable"
-        mechForm={form} localYaw={0} mechEffects={displayed} mechPreview={previewing} />
+        mechForm={form} localYaw={0} mechEffects={displayed} mechPreview={previewing} showCrossfire={showCrossfire} />
       <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
     </div>
   </section>

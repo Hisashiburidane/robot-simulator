@@ -199,6 +199,7 @@ type Props = {
   puppy?: PuppyState
   mechEffects?: PuppyState['mech']
   mechPreview?: boolean
+  showCrossfire?: boolean
 }
 type ModelStatus = { id: RemoteModelId | 'custom' } & (
   { state: 'loading' | 'loaded' } | { state: 'error'; message: string }
@@ -313,6 +314,33 @@ export function Arena(props: Props) {
     body.add(robot.group)
     scene.add(body)
 
+    const crossfireCount = 42
+    const crossfireData = new Float32Array(crossfireCount * 2 * 3)
+    const crossfireColors = new Float32Array(crossfireCount * 2 * 3)
+    const crossfireGeometry = new THREE.BufferGeometry()
+    const crossfirePositions = new THREE.BufferAttribute(crossfireData, 3)
+    crossfirePositions.setUsage(THREE.DynamicDrawUsage)
+    crossfireGeometry.setAttribute('position', crossfirePositions)
+    crossfireGeometry.setAttribute('color', new THREE.Float32BufferAttribute(crossfireColors, 3))
+    const crossfireMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,
+      opacity: 0.76, depthWrite: false, toneMapped: false })
+    const crossfire = new THREE.LineSegments(crossfireGeometry, crossfireMaterial)
+    crossfire.name = 'ambient-crossfire'
+    crossfire.frustumCulled = false
+    crossfire.visible = false
+    body.add(crossfire)
+    const rounds = Array.from({ length: crossfireCount }, (_, index) => {
+      const direction = index % 2 ? -1 : 1
+      const red = index % 3 === 0
+      const color = red ? [1, 0.46, 0.16] : [0.28, 0.78, 1]
+      for (let point = 0; point < 2; point++) crossfireColors.set(color, (index * 2 + point) * 3)
+      return { direction, offset: (index * 0.61803398875) % 1, lane: ((index * 37) % 43) / 42,
+        height: ((index * 19) % 31) / 30, depth: -1.15 - ((index * 13) % 12) * 0.09,
+        speed: 0.16 + (index % 5) * 0.045, length: 0.22 + (index % 4) * 0.09 }
+    })
+    crossfireGeometry.getAttribute('color').needsUpdate = true
+    let crossfireTime = 0
+
     let selectedModel: RobotModelId = 'puppypi'
     let selectedFile: File | undefined
     let request: AbortController | undefined
@@ -383,7 +411,7 @@ export function Arena(props: Props) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     renderer.setAnimationLoop(() => {
-      const { state, scan, showScan, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
+      const { state, scan, showScan, showCrossfire, cameraReset, focusModel, model, mechForm, localFile, localYaw, puppy, mechEffects } = live.current
       if (model !== selectedModel || model === 'custom' && selectedFile !== localFile) selectModel(model, mechForm, localFile)
       const currentLayout = state?.layout ?? 'warehouse'
       if (!closeUp && layout !== currentLayout) {
@@ -432,6 +460,19 @@ export function Arena(props: Props) {
       }
       const truth = closeUp ? benchPose : state?.truth ?? world.start
       const dt = Math.min(clock.getDelta(), 0.05)
+      crossfire.visible = model === 'variable' && Boolean(showCrossfire)
+      if (crossfire.visible) {
+        crossfireTime += dt
+        rounds.forEach((round, index) => {
+          const progress = (crossfireTime * round.speed + round.offset) % 1
+          const x = -round.direction * 3.5 + round.direction * progress * 7
+          const y = 0.22 + round.height * 2.15
+          const start = index * 6
+          crossfireData.set([x, y, round.depth, x + round.direction * round.length,
+            y + (round.direction > 0 ? 0.075 : -0.075), round.depth], start)
+        })
+        crossfirePositions.needsUpdate = true
+      }
       if (closeUp) {
         const height = { FIGHTER: 0.36, GERWALK: 0.62, BATTROID: 0.82 }[mechForm]
         const next = THREE.MathUtils.damp(framingHeight, height, 6, dt)
@@ -518,6 +559,7 @@ export function Arena(props: Props) {
       heading.dispose()
       gridMaterial?.dispose()
       rayMaterial.dispose()
+      crossfireMaterial.dispose()
       sun.dispose()
       renderer.dispose()
       renderer.domElement.remove()

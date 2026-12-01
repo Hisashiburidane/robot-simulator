@@ -64,6 +64,7 @@ function App() {
   const [cameraReset, setCameraReset] = useState(0)
   const [focusModel, setFocusModel] = useState(0)
   const [model, setModel] = useState<RobotModelId>('puppypi')
+  const [showCrossfire, setShowCrossfire] = useState(false)
   const [localForm, setLocalForm] = useState<MechForm>('FIGHTER')
   const sharedForm = (sim.mech ?? sim.puppy?.mech)?.form
   const mechForm = sharedForm ?? localForm
@@ -137,7 +138,8 @@ function App() {
           }>
             <div className="viewport">
               <Arena state={state} scan={sim.scan} showScan={mapping && showScan} cameraReset={cameraReset}
-                focusModel={focusModel} model={model} mechForm={mechForm} localFile={localFile} localYaw={localYaw} puppy={sim.puppy} />
+                focusModel={focusModel} model={model} mechForm={mechForm} localFile={localFile} localYaw={localYaw}
+                puppy={sim.puppy} showCrossfire={showCrossfire} />
               <div className="scene-select">
                 <Select aria-label="实验场景" size="small" value={state?.layout ?? 'warehouse'} disabled={!ready}
                   options={[...layouts]} onChange={(layout) => sim.configure({ layout })} />
@@ -154,6 +156,8 @@ function App() {
                 }} />
                 <Button size="small" onClick={() => setFocusModel((focus) => focus + 1)}>模型特写</Button>
                 {model === 'variable' && <Segmented aria-label="变形形态" size="small" options={mechForms} value={mechForm} onChange={(form: MechForm) => sharedForm ? call('/sim/mech/form/set_' + form.toLowerCase()) : setLocalForm(form)} />}
+                {model === 'variable' && <label className="scene-effect-toggle">背景交火 <Switch size="small" checked={showCrossfire}
+                  onChange={setShowCrossfire} aria-label="枪林弹雨特效" /></label>}
                 {model === 'custom' && <Button size="small" onClick={() => setLocalYaw((yaw) => (yaw + Math.PI / 2) % (2 * Math.PI))}>转向 90°</Button>}
               </div>
               <span className="viewport-hint">拖拽旋转 · 滚轮缩放</span>
