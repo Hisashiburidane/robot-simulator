@@ -343,6 +343,7 @@ export function Arena(props: Props) {
       return { direction, offset: (index * 0.61803398875) % 1,
         lane: ((index * 37) % 43) / 42, height: ((index * 19) % 31) / 30,
         speed: 0.17 + (index % 7) * 0.037, length: 0.075 + (index % 5) * 0.018,
+        thickness: 0.0045 + (index % 3) * 0.0018,
         angle: direction * (0.08 + (index % 4) * 0.045), burst: index >= 36,
         burstAngle: ((index - 36) % 4) * Math.PI / 2, burstOffset: ((index - 36) % 4) * 0.23 }
     })
@@ -514,7 +515,7 @@ export function Arena(props: Props) {
       crossfire.visible = model === 'variable' && Boolean(showCrossfire)
       if (crossfire.visible) {
         crossfireTime += dt
-        const distance = camera.position.distanceTo(orbit.target) + 4.5
+        const distance = camera.position.distanceTo(orbit.target) + 12.5
         const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom
         const width = height * camera.aspect
         crossfire.position.set(0, 0, -distance)
@@ -524,28 +525,28 @@ export function Arena(props: Props) {
           let y: number
           let length: number
           let angle = round.angle
-          let thickness = distance * 0.0055
+          let thickness = round.thickness
           if (round.burst) {
             const center = flareCenters[Math.floor((index - 36) / 4)]
             const age = (progress + round.burstOffset) % 1
             const active = age < 0.24
-            const radius = distance * age * 0.28
+            const radius = age * 0.24
             angle = round.burstAngle
             x = center.x * width + Math.cos(angle) * radius
             y = center.y * height + Math.sin(angle) * radius
-            length = active ? distance * 0.065 * (1 - age / 0.24) : 0
+            length = active ? 0.15 * (1 - age / 0.24) : 0
             thickness *= active ? 1 : 0
           } else {
             x = -round.direction * width * 0.60 + round.direction * progress * width * 1.2
             y = (round.height - 0.5) * height * 1.12
-            length = round.length * distance
+            length = round.length
           }
           dummy.position.set(x, y, 0.02)
           dummy.rotation.set(0, 0, angle)
           dummy.scale.set(length, round.burst ? thickness * 1.9 : thickness, 1)
           dummy.updateMatrix()
           coreStreaks.setMatrixAt(index, dummy.matrix)
-          dummy.scale.y = round.burst ? thickness * 6 : thickness * 4
+          dummy.scale.y = round.burst ? thickness * 5 : thickness * 3.2
           dummy.updateMatrix()
           glowStreaks.setMatrixAt(index, dummy.matrix)
         })
@@ -560,11 +561,11 @@ export function Arena(props: Props) {
           const y = center.y * height
           dummy.position.set(x, y, 0.035)
           dummy.rotation.set(0, 0, 0)
-          dummy.scale.setScalar(distance * (0.005 + age * 0.055))
+          dummy.scale.setScalar(0.04 + age * 0.24)
           dummy.updateMatrix()
           shockwaves.setMatrixAt(index, dummy.matrix)
           shockwaves.setColorAt(index, reusableColor.copy(burstColors[index]).multiplyScalar(pulse))
-          dummy.scale.setScalar(distance * 0.012 * pulse)
+          dummy.scale.setScalar(0.075 * pulse)
           dummy.updateMatrix()
           flashes.setMatrixAt(index, dummy.matrix)
           flashes.setColorAt(index, reusableColor.copy(burstColors[index]).multiplyScalar(pulse))
