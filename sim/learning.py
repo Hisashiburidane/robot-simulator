@@ -296,7 +296,7 @@ class DeviceCatalog:
                     write("拆下 Super Pack", super_pack["mount"], "{data: false}"),
                     {"label": "读取设定功率",
                      "argv": ["ros2", "param", "get", super_pack["setting"]["node"], SUPER_POWER]},
-                    write("播放微型导弹齐射", display["salvo"], "{}"),
+                    write("播放16枚微型导弹齐射", display["salvo"], "{}"),
                 ], *clip_feedback, feedback(f"{MECH}/super/state", "推进器状态", "text", "data"),
                    feedback(f"{MECH}/super/power", "设定功率", "number", "data", unit="%"),
                    feedback(f"{MECH}/super/rpm", "转速", "number", "data", unit="rpm"),
@@ -328,7 +328,7 @@ class DeviceCatalog:
                    feedback(f"{MECH}/tornado/joint_states", "右侧实测", "number", "position", "1", unit="rad")),
                 scene("armored", "Armored Pack", ["mech_armored", "mech_display"], [
                     write("装上 Armored Pack", armored["mount"], "{data: true}"),
-                    write("播放重装导弹齐射", display["armored_salvo"], "{}"),
+                    write("播放64枚重装导弹齐射", display["armored_salvo"], "{}"),
                     write("打开左舱盖", armored["panels"], "{channel: left, enabled: true}"),
                     write("打开右舱盖", armored["panels"], "{channel: right, enabled: true}"),
                     write("注入左舱盖卡滞", armored["jam"], "{channel: left, enabled: true}"),

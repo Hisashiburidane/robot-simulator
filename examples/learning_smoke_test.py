@@ -111,7 +111,7 @@ def check_packs(terminal, browser, mech):
         observed(browser, "/sim/mech/state", lambda msg: msg.get("form") == form)
     assert "success=True" in command("super-mount", "super", 0)
     observed(browser, "/sim/mech/state", lambda msg: msg["super"]["mounted"])
-    for name, section, label in (("super_salvo", "super", "播放微型导弹齐射"),
+    for name, section, label in (("super_salvo", "super", "播放16枚微型导弹齐射"),
                                  ("gunpod_burst", "effects", "播放机炮短点射")):
         operation = next(item for item in sections[section] if item["label"] == label)
         assert "success=True" in run_command(terminal, name, shlex.join(operation["argv"]))
@@ -199,7 +199,7 @@ def check_maintenance_and_recon(terminal, browser, mech):
         return observed(browser, "/sim/mech/state", check)
 
     assert "success=True" in run("armored-mount", "装上 Armored Pack")
-    assert "success=True" in run("armored-salvo", "播放重装导弹齐射")
+    assert "success=True" in run("armored-salvo", "播放64枚重装导弹齐射")
     state(lambda msg: msg["display"]["clip"] == "armored_salvo" and msg["display"]["progress"] > 0)
     assert "success=True" in run("armored-open", "打开左舱盖")
     state(lambda msg: msg["armored"]["left"]["opening"] == 1)

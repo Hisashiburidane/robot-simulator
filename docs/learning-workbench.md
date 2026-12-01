@@ -85,10 +85,10 @@ FIGHTER 的 Gun Pod 在机腹，变形过程中向右手移动。翼炮、Tornad
 
 | 配装 | ROS 操作 | 模型反馈 |
 | --- | --- | --- |
-| Super Pack | 设置适配器参数 `super_power`，或调用 `display/play_super_salvo` | 双喷口按功率变色，四枚模型依次离舱 |
+| Super Pack | 设置适配器参数 `super_power`，或调用 `display/play_super_salvo` | 双喷口按功率变色，16 枚模型依次离舱（每侧肩舱 8 枚） |
 | Fold Booster | 向 `fold/run` 发送 Fold Action 目标 | 充能指示依进度点亮，取消后熄灭 |
 | Tornado Pack | 调用 `tornado/set_angles` | 两个翼上吊舱随实测角独立或同步转动 |
-| Armored Pack | 调用 `armored/set_open`、`display/play_armored_salvo` | 检修盖开合，独立弹舱分批展开 |
+| Armored Pack | 调用 `armored/set_open`、`display/play_armored_salvo` | 检修盖开合，4 个独立弹舱共 64 枚模型分批离舱 |
 | Fold Speakers | 调用 `speakers/test_left`、`speakers/test_right` | 对应声道的网罩亮起、鼓出，可开启试听 |
 | RVF‑25 | 依次调用 `rvf/set_deployed`、`rvf/set_scanning` | 雷达罩升起，扫描扇区随读回的方位角转动 |
 
@@ -179,11 +179,11 @@ ros2 topic echo --once /puppypi/tf
 
 ### 发射演出与舱门
 
-进入「机甲附件 → Super Pack」，点「试玩齐射」看四枚微型导弹依次离舱。Armored Pack 的「试玩重装齐射」会让十六枚模型分批向左右展开。可暂停共享仿真，观察每条弧形尾迹从亮橙色过渡到浅灰，再逐渐消散。
+进入「机甲附件 → Super Pack」，点「试玩齐射」看 16 枚微型导弹依次离舱，每侧肩舱装载 8 枚。Armored Pack 的「试玩重装齐射」会让 4 个弹舱中的 64 枚模型分批向左右离舱。可暂停共享仿真，观察每条弧形尾迹从亮橙色过渡到浅灰，再逐渐消散。
 
 在「发射演出与舱门」点「试玩机炮」，Gun Pod 和两门翼下机炮会错开打出短曳光。点「试玩侧置光束」，发光镜片先蓄光，随后伸出白色束芯与青色外晕。光束组件固定在机身右下侧的短支架上，三种形态都避开座舱中线。翼下机炮和重光束是工作台自定义配装。共享仿真中执行「触发镭射灯效」可播放同一段 1.2 仿真秒的光束演出，「熄灭灯效」可提前结束。
 
-要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放微型导弹齐射」，或装上 Armored Pack，执行「播放重装导弹齐射」。这两套配件共用主挂架。空机也能在「发射演出与舱门」执行「播放机炮短点射」。三个动画共用片名与进度反馈。
+要让另一个连接同一仿真器的工作台也看到效果，两边都选「ROS 实况」。在 Super Pack 页面执行「装上 Super Pack」和「播放16枚微型导弹齐射」，或装上 Armored Pack，执行「播放64枚重装导弹齐射」。这两套配件共用主挂架。空机也能在「发射演出与舱门」执行「播放机炮短点射」。三个动画共用片名与进度反馈。
 
 ```sh
 ros2 service call /puppypi/sim/mech/display/play_super_salvo std_srvs/srv/Trigger '{}'
@@ -195,7 +195,7 @@ ros2 topic echo --once /puppypi/sim/mech/display/progress
 
 模拟器保留最近片名和 0–1 的进度，1 表示播放完毕。重复播放从头开始，选择新片段会替换旧片段。暂停后可单步检查姿态。中途加入的观察者从当前进度开始。拆下正在播放齐射的背包会清除它的演出，重置实验会清空播放状态。
 
-Armored 的多舱外观参考 VF-25S 模型。四组与十六枚是工作台的演出编排，检修舱盖仍跟随各自的 ROS 开度。旧的 `play_pulse_burst` 服务兼容播放机炮短点射。 [万代 VF-25S Armored Messiah](https://tamashiiweb.com/item/1097/)
+Armored 的多舱外观参考 VF-25S 模型。四组弹舱与 64 枚是工作台的演出编排，检修舱盖仍跟随各自的 ROS 开度。旧的 `play_pulse_burst` 服务兼容播放机炮短点射。 [万代 VF-25S Armored Messiah](https://tamashiiweb.com/item/1097/)
 
 舱门在 0.6 仿真秒内从全关到全开，开度话题值为 0–1。装饰灯效亮 1.2 仿真秒，发送 false 可熄灭。重置后舱门关闭、灯效熄灭。
 

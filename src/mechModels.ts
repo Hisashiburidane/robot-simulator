@@ -312,10 +312,12 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     lid.name = `display-${name}-hatch`
     block(lid, pack.ceramic, 0.195, 0.014, 0.142, 0, 0, -side * 0.069)
     panelDecal(lid, pack.superPanel, 0.164, 0.109, 0, 0.008, -side * 0.069)
-    const miniatures = [0, 1].map(index =>
+    // Eight miniature rounds fit in each compact shoulder pod (16 total).
+    const miniatures = Array.from({ length: 8 }, (_, index) =>
       displayMiniature(pod, `display-missile-${name}-${index}`,
-        new THREE.Vector3(0.024, 0.052, side * 0.031 * (2 * index - 1)),
-        side * (0.25 + index * 0.14), 0.36 + index * 0.08, 0.72))
+        new THREE.Vector3(-0.055 + (index % 4) * 0.029, 0.052,
+          side * (0.014 + Math.floor(index / 4) * 0.035)),
+        side * (0.20 + index * 0.045), 0.28 + (index % 4) * 0.045, 0.56))
     ellipse(pod, pack.titanium, 0.064, 0.056, -0.188, 0.003, 0, 0.07)
     ellipse(pod, color.frame, 0.052, 0.012, -0.216, 0.003, 0)
     const jet = mount(pod, -0.222, 0.003)
@@ -371,10 +373,12 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const cover = mount(rack, 0, 0.022, side * 0.056)
     block(cover, pack.ceramic, 0.165, 0.012, 0.111, 0, 0, -side * 0.056)
     panelDecal(cover, pack.armoredPanel, 0.14, 0.083, 0, 0.007, -side * 0.056)
-    const miniatures = Array.from({ length: 4 }, (_, i) =>
+    // Four bays, sixteen rounds each: 64 rounds across the Armored Pack.
+    const miniatures = Array.from({ length: 16 }, (_, i) =>
       displayMiniature(rack, `display-armored-${side < 0 ? 'left' : 'right'}-${row}-${i}`,
-        new THREE.Vector3((i % 2 - 0.5) * 0.062, 0.022, side * (Math.floor(i / 2) - 0.5) * 0.045),
-        side * (0.20 + i * 0.09), 0.24 + row * 0.16 + (i % 2) * 0.07, 0.5))
+        new THREE.Vector3((i % 4 - 1.5) * 0.033, 0.022,
+          side * ((Math.floor(i / 4) % 2 - 0.5) * 0.044)),
+        side * (0.16 + i * 0.032), 0.20 + row * 0.12 + (i % 4) * 0.035, 0.36))
     return { side, row, cover, miniatures }
   }))
 
@@ -480,11 +484,11 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const burst = clip?.clip === 'gunpod_burst' || clip?.clip === 'pulse_burst' ? clip.progress : -1
     for (const updateGun of guns) updateGun(burst)
     const armorFrame = clip?.clip === 'armored_salvo' && effects?.armored?.mounted ? clip.progress : 0
-    const lift = THREE.MathUtils.smoothstep(armorFrame, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(armorFrame, 0.84, 1))
+    const lift = THREE.MathUtils.smoothstep(armorFrame, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(armorFrame, 0.89, 1))
     for (const { side, row, cover, miniatures } of armorBays) {
       cover.rotation.x = side * lift * 1.45
       miniatures.forEach((pose, i) => {
-        const frame = (armorFrame - 0.18 - row * 0.13 - i * 0.061 - (side > 0 ? 0.035 : 0)) / 0.31
+        const frame = (armorFrame - 0.12 - row * 0.08 - i * 0.035 - (side > 0 ? 0.08 : 0)) / 0.25
         pose(frame, lift)
       })
     }
@@ -508,7 +512,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     if (power <= 0.5) pack.plume.color.lerpColors(lowFlame, midFlame, power * 2)
     else pack.plume.color.lerpColors(midFlame, highFlame, power * 2 - 1)
     const salvo = clip?.clip === 'super_salvo' && effects?.super?.mounted ? clip.progress : 0
-    const opening = THREE.MathUtils.smoothstep(salvo, 0, 0.21) * (1 - THREE.MathUtils.smoothstep(salvo, 0.78, 1))
+    const opening = THREE.MathUtils.smoothstep(salvo, 0, 0.21) * (1 - THREE.MathUtils.smoothstep(salvo, 0.96, 1.14))
     for (const { pod, jet, marker, lid, miniatures, side } of pods) {
       // Move with the shoulder line during conversion, retaining the docking offset.
       shoulder.set(lerp(-0.14, -0.29, flight), lerp(1.17, 0.46, flight), side * lerp(0.302, 0.23, flight))
@@ -516,7 +520,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
       pod.rotation.z = lerp(-0.32, 0, flight) - back.rotation.z
       lid.rotation.x = side * opening * 1.4
       miniatures.forEach((pose, i) => {
-        const frame = (salvo - 0.21 - i * 0.15 - (side > 0 ? 0.05 : 0)) / 0.36
+        const frame = (salvo - 0.12 - i * 0.075 - (side > 0 ? 0.05 : 0)) / 0.36
         pose(frame, opening)
       })
       jet.visible = effects?.super?.mounted === true && effects.super.state === 'running' && power > 0 && rpm > 0
