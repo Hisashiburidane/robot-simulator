@@ -431,6 +431,16 @@ export function Arena(props: Props) {
       }
       const truth = closeUp ? benchPose : state?.truth ?? world.start
       const dt = Math.min(clock.getDelta(), 0.05)
+      if (closeUp) {
+        const clip = mechEffects?.display
+        const salvo = (clip?.clip === 'super_salvo' || clip?.clip === 'armored_salvo') && clip.progress < 1
+        const zoom = salvo ? Math.min(0.84, 0.51 * Math.max(1, camera.aspect)) : 1
+        if (camera.zoom !== zoom) {
+          camera.zoom = reducedMotion.matches || Math.abs(camera.zoom - zoom) < 0.001
+            ? zoom : THREE.MathUtils.damp(camera.zoom, zoom, 9, dt)
+          camera.updateProjectionMatrix()
+        }
+      }
       const blend = run !== state?.run ? 1 : 1 - Math.exp(-19 * dt)
       run = state?.run
       body.position.x = THREE.MathUtils.lerp(body.position.x, truth.x, blend)

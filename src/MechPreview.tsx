@@ -34,7 +34,7 @@ function packStatus(effects: MechEffects | undefined, pack: Pack) {
 export function MechPreview({ section, effects, commandId }: { section?: string; effects?: MechEffects; commandId: string }) {
   // Submitting a command from either entry point returns the bench to live telemetry.
   const [previewAt, setPreviewAt] = useState<string>()
-  const [demo, setDemo] = useState<{ section: string; commandId: string; started: number }>()
+  const [demo, setDemo] = useState<{ section: string; commandId: string; started: number; beam: boolean }>()
   const [progress, setProgress] = useState(0)
   const [cameraReset, setCameraReset] = useState(0)
   const pack = section && Object.hasOwn(previewPacks, section) ? section as Pack : undefined
@@ -44,24 +44,29 @@ export function MechPreview({ section, effects, commandId }: { section?: string;
     if (!demo) return
     if (!playing) { setDemo(undefined); return }
     const timer = window.setInterval(() => {
-      const value = (performance.now() - demo.started) / 3000
+      const value = (performance.now() - demo.started) / (demo.beam ? 1200 : 3000)
       if (value >= 1) setDemo(undefined)
       else setProgress(value)
     }, 32)
     return () => window.clearInterval(timer)
   }, [demo, playing])
   const previewing = playing || Boolean(previewAt === commandId && pack)
-  const displayed: MechEffects | undefined = playing && sample ? {
-    ...sample.pose, display: { clip: sample.clip, progress },
-  } : previewing && pack ? previewPacks[pack] : effects
+  let displayed: MechEffects | undefined = previewing && pack ? previewPacks[pack] : effects
+  if (playing && sample) {
+    displayed = demo?.beam ? { ...base, light_active: true, light_progress: progress }
+      : { ...sample.pose, display: { clip: sample.clip, progress } }
+  }
+  function startDemo(beam: boolean) {
+    if (!section) return
+    setProgress(0)
+    setDemo({ section, commandId, started: performance.now(), beam })
+  }
   return <section className="learning-mech" aria-label="机甲装配视图">
     <div className="learning-mech-toolbar">
       <span role="status">{playing ? '本地试玩' : previewing ? '造型预览' : pack ? `ROS 实况 · ${packStatus(effects, pack)}` : 'ROS 实况'}</span>
       <div>
-        {sample && section && <Button size="small" onClick={() => {
-          setProgress(0)
-          setDemo({ section, commandId, started: performance.now() })
-        }}>{sample.label}</Button>}
+        {sample && <Button size="small" onClick={() => startDemo(false)}>{sample.label}</Button>}
+        {section === 'effects' && <Button size="small" onClick={() => startDemo(true)}>试玩头部重光束</Button>}
         {(pack || playing) && <Button size="small" aria-pressed={previewing} onClick={() => {
           setDemo(undefined)
           setPreviewAt(previewing ? undefined : commandId)

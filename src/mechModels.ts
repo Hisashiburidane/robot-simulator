@@ -26,6 +26,9 @@ function attachmentMaterials() {
     yellow: coat(0xe2b756),
     charge: new THREE.MeshStandardMaterial({ color: 0xd6b9ff, emissive: 0xb383ff, emissiveIntensity: 1.1 }),
     warning: new THREE.MeshStandardMaterial({ color: 0xff9b4f, emissive: 0xe75a27, emissiveIntensity: 1.25 }),
+    beamCore: new THREE.MeshBasicMaterial({ color: 0xf2ffff, toneMapped: false }),
+    beamHalo: new THREE.MeshBasicMaterial({ color: 0x50d9ff, transparent: true, opacity: 0.32, depthWrite: false, toneMapped: false }),
+    vapor: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }),
     plume: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.78, depthWrite: false, vertexColors: true, toneMapped: false }),
     core: new THREE.MeshBasicMaterial({ color: 0xfff3d9, transparent: true, depthWrite: false, vertexColors: true, toneMapped: false }),
   }
@@ -159,30 +162,88 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     block(hinge, color.trim, 0.22, 0.008, 0.016, 0, 0.031, -side * 0.067)
     return { hinge, side }
   })
-  const light = mount(fuselage, 0.59, 0.103)
-  ellipse(light, color.frame, 0.049, 0.056, 0, 0, 0)
-  ellipse(light, color.glass, 0.032, 0.012, 0.03, 0, 0)
-  const pulse = mount(light, 0.038)
+  // The folded head sits in the forward fairing when the fighter form hides the helmet.
+  const projector = mount(model)
+  projector.name = 'head-beam-projector'
+  block(projector, pack.titanium, 0.15, 0.055, 0.096, 0, 0, 0)
+  for (const side of [-1, 1]) {
+    block(projector, color.frame, 0.19, 0.047, 0.024, 0.032, 0, side * 0.055)
+  }
+  const lens = ellipse(projector, color.glass, 0.035, 0.025, 0.09, 0, 0)
+  const charge = surface(projector, new THREE.SphereGeometry(0.065, 12, 8), pack.beamHalo, 0.114, 0, 0)
+  charge.name = 'head-beam-charge'
+  const pulse = mount(projector, 0.114)
   pulse.name = 'accessory-light-pulse'
-  ellipse(pulse, color.light, 0.012, 0.48, 0.24, 0, 0, 0.018).castShadow = false
-  const gunpod = mount(fuselage, 0.17, -0.105)
-  block(gunpod, pack.titanium, 0.31, 0.085, 0.097, 0, 0, 0)
-  ellipse(gunpod, color.frame, 0.043, 0.32, 0.22, 0, 0)
-  const tracers = Array.from({ length: 6 }, (_, index) => {
-    const tracer = ellipse(gunpod, pack.warning, 0.013, 0.105, 0, 0, 0, 0.008)
-    tracer.name = `display-gunpod-tracer-${index}`
-    tracer.castShadow = false
-    return tracer
-  })
+  ellipse(pulse, pack.beamCore, 0.032, 0.92, 0.46, 0, 0, 0.019).castShadow = false
+  ellipse(pulse, pack.beamHalo, 0.066, 0.95, 0.475, 0, 0, 0.031).castShadow = false
+  charge.castShadow = false
 
-  function displayMiniature(parent: THREE.Group, name: string) {
+  function gunDisplay(parent: THREE.Group, name: string, stagger: number) {
+    block(parent, pack.titanium, 0.31, 0.085, 0.097, 0, 0, 0)
+    ellipse(parent, color.frame, 0.043, 0.32, 0.22, 0, 0)
+    ellipse(parent, pack.bronze, 0.045, 0.055, 0.35, 0, 0)
+    const tracers = Array.from({ length: 6 }, (_, index) => {
+      const tracer = ellipse(parent, pack.warning, 0.013, 0.105, 0, 0, 0, 0.008)
+      tracer.name = `display-${name}-tracer-${index}`
+      tracer.castShadow = false
+      return tracer
+    })
+    return (progress: number) => tracers.forEach((tracer, i) => {
+      const frame = (progress - stagger - 0.123 * i) / 0.28
+      tracer.visible = frame >= 0 && frame < 1
+      if (tracer.visible) tracer.position.x = 0.42 + frame * 0.72
+    })
+  }
+  const guns = [gunDisplay(mount(fuselage, 0.17, -0.105), 'gunpod', 0)]
+
+  const forward = new THREE.Vector3(1, 0, 0)
+  function displayMiniature(parent: THREE.Group, name: string, origin: THREE.Vector3, spread: number, rise: number, size: number) {
     const item = mount(parent)
     item.name = name
     ellipse(item, pack.ceramic, 0.021, 0.12, 0, 0, 0)
     ellipse(item, pack.bronze, 0.023, 0.048, 0.084, 0, 0, 0)
     const tail = ellipse(item, pack.warning, 0.004, 0.14, -0.125, 0, 0, 0.016)
     tail.castShadow = false
-    return { item, tail }
+
+    // Bake one local animation curve per miniature. Both the mesh and its fading
+    // trail sample the same curve, including when ROS pauses or seeks backwards.
+    const curve = new THREE.CubicBezierCurve3(origin,
+      origin.clone().add(new THREE.Vector3(0.06, rise, spread * 0.35)),
+      origin.clone().add(new THREE.Vector3(0.42, rise * 1.35, spread * 1.6)),
+      origin.clone().add(new THREE.Vector3(0.97, rise * 0.72, spread)))
+    const steps = 40
+    const sides = 5
+    const geometry = new THREE.TubeGeometry(curve, steps, 0.014 * size, sides, false)
+    const colors = new THREE.Float32BufferAttribute(new Float32Array((steps + 1) * (sides + 1) * 4), 4)
+    geometry.setAttribute('color', colors)
+    const trail = new THREE.Mesh(geometry, pack.vapor)
+    trail.name = name + '-trail'
+    parent.add(trail)
+    const tangent = new THREE.Vector3()
+    let previousFrame = NaN
+    return (frame: number, opening: number) => {
+      item.visible = opening > 0 && frame < 1
+      trail.visible = frame > 0 && frame < 1.33 && opening > 0
+      if ((!item.visible && !trail.visible) || previousFrame === frame) return
+      previousFrame = frame
+      const u = THREE.MathUtils.clamp(frame, 0, 1)
+      curve.getPointAt(u, item.position)
+      if (frame > 0) item.quaternion.setFromUnitVectors(forward, curve.getTangentAt(u, tangent))
+      else item.quaternion.identity()
+      item.scale.setScalar(size * (1 - THREE.MathUtils.smoothstep(u, 0.9, 1)))
+      tail.visible = frame > 0
+      if (!trail.visible) return
+      const first = Math.floor(Math.max(0, frame - 0.33) * steps)
+      const last = Math.ceil(u * steps)
+      geometry.setDrawRange(first * sides * 6, (last - first) * sides * 6)
+      for (let j = first; j <= last; j++) {
+        const age = THREE.MathUtils.clamp((frame - j / steps) / 0.33, 0, 1)
+        for (let k = 0; k <= sides; k++) {
+          colors.setXYZW(j * (sides + 1) + k, 1, 0.65 + 0.25 * age, 0.38 + 0.55 * age, 0.72 * (1 - age))
+        }
+      }
+      colors.needsUpdate = true
+    }
   }
 
   const superPack = mount(fuselage, -0.33, 0.17)
@@ -202,7 +263,8 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     }
     // Miniatures are attached to the pack throughout this authored display sequence.
     const miniatures = [0, 1].map(index => {
-      return displayMiniature(pod, `display-missile-${side < 0 ? 'left' : 'right'}-${index}`)
+      return displayMiniature(pod, `display-missile-${side < 0 ? 'left' : 'right'}-${index}`,
+        new THREE.Vector3(-0.15, 0.155, side * 0.038 * (2 * index - 1)), side * (0.25 + index * 0.14), 0.30 + index * 0.08, 1)
     })
     ellipse(pod, pack.titanium, 0.125, 0.102, -0.377, 0.055, 0, 0.137)
     ellipse(pod, color.frame, 0.104, 0.026, -0.431, 0.055, 0)
@@ -272,7 +334,9 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     block(cover, pack.ceramic, 0.255, 0.023, 0.17, 0, 0.013, -side * 0.085)
     block(cover, pack.bronze, 0.19, 0.012, 0.035, 0, 0.03, -side * 0.085)
     const miniatures = Array.from({ length: 4 }, (_, i) =>
-      displayMiniature(rack, `display-armored-${side < 0 ? 'left' : 'right'}-${row}-${i}`))
+      displayMiniature(rack, `display-armored-${side < 0 ? 'left' : 'right'}-${row}-${i}`,
+        new THREE.Vector3((i % 2 - 0.5) * 0.11, 0.05, side * (Math.floor(i / 2) - 0.5) * 0.055),
+        side * (0.20 + i * 0.09), 0.24 + row * 0.16 + (i % 2) * 0.07, 0.64))
     return { side, row, cover, miniatures }
   }))
 
@@ -306,6 +370,9 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
 
   const limbs = [-1, 1].map((side) => {
     const wing = mount(model)
+    const underwing = mount(wing, -0.11, -0.042, side * 0.30)
+    underwing.scale.setScalar(0.74)
+    guns.push(gunDisplay(underwing, side < 0 ? 'left-wing' : 'right-wing', side < 0 ? 0.04 : 0.085))
     shell(wing, color.armor, [[0.28, 0], [-0.12, side * 0.45], [-0.27, side * 0.48], [-0.23, side * 0.24], [-0.39, 0]], 0.036, 0, 0, 0)
     shell(wing, color.trim, [[-0.12, side * 0.41], [-0.27, side * 0.45], [-0.27, side * 0.48], [-0.12, side * 0.45]], 0.009, 0, 0.042, 0)
     block(wing, color.light, 0.056, 0.021, 0.012, -0.185, 0.032, side * 0.46)
@@ -345,29 +412,24 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     fuselage.position.set(lerp(0, 0.025, flight), lerp(0.89, 0.31, flight) + walker * 0.075, 0)
     fuselage.rotation.z = lerp(-1.12, 0, Math.min(1, flight * 1.75))
     for (const { hinge, side } of doors) hinge.rotation.x = side * (effects?.bay_opening ?? 0) * 1.37
-    pulse.visible = effects?.light_active ?? false
-    const beamPhase = effects?.light_progress ?? 0.5
-    pulse.scale.set(0.1 + 1.2 * Math.sin(Math.PI * beamPhase), 1, 1)
+    const phase = effects?.light_active ? effects.light_progress ?? 0.55 : 0
+    const glow = THREE.MathUtils.smoothstep(phase, 0, 0.3) * (1 - THREE.MathUtils.smoothstep(phase, 0.76, 1))
+    const beam = THREE.MathUtils.smoothstep(phase, 0.28, 0.40) * (1 - THREE.MathUtils.smoothstep(phase, 0.72, 0.98))
+    charge.visible = glow > 0
+    charge.scale.setScalar(glow * 1.4)
+    lens.material = glow > 0 ? pack.beamCore : color.glass
+    pulse.visible = beam > 0
+    pulse.scale.set(beam, Math.sqrt(beam), Math.sqrt(beam))
     const clip = effects?.display
     const burst = clip?.clip === 'gunpod_burst' || clip?.clip === 'pulse_burst' ? clip.progress : -1
-    tracers.forEach((tracer, i) => {
-      const frame = (burst - 0.13 * i) / 0.29
-      tracer.visible = frame >= 0 && frame < 1
-      if (tracer.visible) tracer.position.x = 0.42 + frame * 0.72
-    })
+    for (const updateGun of guns) updateGun(burst)
     const armorFrame = clip?.clip === 'armored_salvo' && effects?.armored?.mounted ? clip.progress : 0
     const lift = THREE.MathUtils.smoothstep(armorFrame, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(armorFrame, 0.84, 1))
     for (const { side, row, cover, miniatures } of armorBays) {
       cover.rotation.x = side * lift * 1.45
-      miniatures.forEach(({ item, tail }, i) => {
+      miniatures.forEach((pose, i) => {
         const frame = (armorFrame - 0.18 - row * 0.13 - i * 0.061 - (side > 0 ? 0.035 : 0)) / 0.31
-        const u = THREE.MathUtils.clamp(frame, 0, 1)
-        item.visible = lift > 0 && frame < 1
-        item.position.set((i % 2 - 0.5) * 0.11 + 0.72 * u, 0.05 + (0.22 + row * 0.10) * Math.sin(u * halfTurn),
-          side * ((Math.floor(i / 2) - 0.5) * 0.055 + (0.14 + 0.07 * i) * u))
-        item.rotation.z = u * (1 - u) * 1.6
-        item.scale.setScalar(0.64 * (1 - THREE.MathUtils.smoothstep(u, 0.78, 1)))
-        tail.visible = frame > 0
+        pose(frame, lift)
       })
     }
     const instant = snap || !receivedState || !effects
@@ -393,14 +455,9 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     const opening = THREE.MathUtils.smoothstep(salvo, 0, 0.21) * (1 - THREE.MathUtils.smoothstep(salvo, 0.78, 1))
     for (const { jet, marker, lid, miniatures, side } of pods) {
       lid.rotation.x = side * opening * 1.4
-      miniatures.forEach(({ item, tail }, i) => {
+      miniatures.forEach((pose, i) => {
         const frame = (salvo - 0.21 - i * 0.15 - (side > 0 ? 0.05 : 0)) / 0.36
-        const u = THREE.MathUtils.clamp(frame, 0, 1)
-        item.visible = opening > 0 && frame < 1
-        item.position.set(-0.15 + 0.78 * u, 0.155 + 0.30 * Math.sin(u * halfTurn), side * (0.038 * (2 * i - 1) + 0.18 * u))
-        item.rotation.z = 0.52 * (1 - u)
-        item.scale.setScalar(1 - THREE.MathUtils.smoothstep(u, 0.74, 1))
-        tail.visible = frame > 0
+        pose(frame, opening)
       })
       jet.visible = effects?.super?.mounted === true && effects.super.state === 'running' && power > 0 && rpm > 0
       jet.scale.set(0.045 + 0.52 * spool, 0.55 + 0.45 * spool, 0.55 + 0.45 * spool)
@@ -429,6 +486,7 @@ function buildVariable(model: THREE.Group, color: Skin, pack: ReturnType<typeof 
     turntable.rotation.y = effects?.rvf?.yaw ?? 0
     direction.material = effects?.rvf?.state === 'scanning' ? color.light : color.trim
     deck.position.set(lerp(0.067, -0.11, flight), lerp(1.16, 0.3, flight) - walker * 0.28, 0)
+    projector.position.set(lerp(deck.position.x + 0.052, 0.40, flight), lerp(deck.position.y + 0.115, 0.46, flight), 0)
     deck.scale.setScalar(0.91 * Math.max(0.001, 1 - flight * 1.9))
     for (const { side, wing, leg, foot, forearm } of limbs) {
       const stride = Math.sin(gait + (side === 1 ? 0 : Math.PI)) * swinging
